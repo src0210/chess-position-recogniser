@@ -4,12 +4,15 @@ Photo of a chessboard -> FEN -> Stockfish analysis. Portfolio project, possible 
 
 ## Status
 - Phase 1 done: `src/engine.py` (StockfishEngine class, analyse_position, get_best_move) with tests in `tests/`. Stockfish at /opt/homebrew/bin/stockfish (Mac).
-- Phase 2 (image -> FEN) starting: Stage 0 = download datasets, write loader.
-- Placeholders: `src/pipeline.py` is empty (will become photo -> FEN -> analysis glue). `src/{data,model,vision}/` and `scripts/` exist locally but are empty, so git doesn't track them yet (git only tracks files); `docs/` doesn't exist yet.
+- Phase 2 (image -> FEN), Stage 0 done: ChessReD in `data/raw/chessred/` (see docs/datasets.md). `src/data/chessred.py`: `load_chessred(root, split, subset="full"|"2k")` -> list of `ChessredSample` (image_path, board_fen, game_id, move_id, camera, corners). Official game-level splits; images are loaded lazily (paths only).
+- ChessReD corners (2K subset only) are named from White's view: bottom_left=a1, bottom_right=h1, top_right=h8, top_left=a8 (confirmed visually). ChessReD uses ONE chess set.
+- Next: Stage 1 = warp 2K images top-down using the corners, cut 64 square crops, torch Dataset of crops.
+- Placeholders: `src/pipeline.py` is empty (will become photo -> FEN -> analysis glue). `src/{model,vision}/` are empty, so git doesn't track them yet (git only tracks files).
 
 ## Environment
 - Python 3.12 in `.venv/` (activate with `source .venv/bin/activate`). Deps pinned in `requirements.txt` (`pip freeze > requirements.txt` after installing).
-- Installed so far: chess (python-chess), pytest, ruff. No ML/CV libs yet (torch, torchvision, opencv, numpy to come in Phase 2).
+- Installed so far: chess (python-chess), pytest, ruff, numpy, pillow, matplotlib. Not yet: torch, torchvision, opencv.
+- `.gitignore` uses `/data/` (leading slash = repo root only), so `src/data/` is still tracked.
 - Remote: GitHub `origin` (src0210/chess-position-recogniser), branch `main`.
 
 ## Phase 2 plan
