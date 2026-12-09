@@ -1,0 +1,61 @@
+from collections import Counter
+
+import pytest
+import torch
+from torch.utils.data import DataLoader, TensorDataset
+
+from src.model.classifier import (
+    build_model,
+    class_balance_weights,
+    make_balanced_sampler,
+)
+from src.model.train import predict, train_one_epoch
+
+# Very skewed fake labels: 900 empty, 90 pawns, 10 kings
+SKEWED = [0] * 900 + [1] * 90 + [6] * 10
+
+
+def test_balanced_sampler_equalises_classes():
+    drawn = [SKEWED[i] for i in make_balanced_sampler(SKEWED, power=1.0)]
+    counts = Counter(drawn)
+    assert len(drawn) == len(SKEWED)
+    for label in (0, 1, 6):
+        assert counts[label] == pytest.approx(len(SKEWED) / 3, rel=0.2)
+
+
+def test_sqrt_balance_weights():
+    weights = class_balance_weights(SKEWED, power=0.5)
+    assert weights[0].item() == pytest.approx(900**-0.5)
+    assert weights[-1].item() == pytest.approx(10**-0.5)
+
+
+def test_model_output_shape():
+    model = build_model(pretrained=False)  # no weight download in tests
+    assert model(torch.zeros(2, 3, 160, 96)).shape == (2, 13)
+
+
+def fake_loader() -> DataLoader:
+    """8 random 'crops' as (image, label, image_id, square) like SquareCropDataset."""
+    torch.manual_seed(0)
+    images = torch.randn(8, 3, 160, 96)
+    labels = torch.tensor([0, 1, 2, 3, 0, 1, 2, 3])
+    image_ids = torch.tensor([1, 1, 1, 1, 2, 2, 2, 2])
+    squares = torch.arange(8)  # stand-in for square names
+    return DataLoader(TensorDataset(images, labels, image_ids, squares), batch_size=8)
+
+
+def test_training_lowers_loss():
+    torch.manual_seed(0)
+    model, loader = build_model(pretrained=False), fake_loader()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    first = train_one_epoch(model, loader, optimizer, torch.device("cpu"))["loss"]
+    for _ in range(5):
+        last = train_one_epoch(model, loader, optimizer, torch.device("cpu"))["loss"]
+    assert last < first
+
+
+def test_predict_shapes():
+    out = predict(build_model(pretrained=False), fake_loader(), torch.device("cpu"))
+    assert out["y_pred"].shape == (8,)
+    assert out["image_ids"].tolist() == [1, 1, 1, 1, 2, 2, 2, 2]
+    assert ((out["confidence"] > 0) & (out["confidence"] <= 1)).all()
