@@ -1,5 +1,6 @@
 import chess
 import pytest
+
 from src.engine import StockfishEngine, get_best_move
 
 START_FEN = chess.STARTING_FEN

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Self
 
 import chess
 import chess.engine
@@ -40,7 +41,7 @@ class StockfishEngine:
     def close(self) -> None:
         self._engine.quit()
 
-    def __enter__(self) -> "StockfishEngine":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
