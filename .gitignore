@@ -1,6 +1,6 @@
 .venv/
 __pycache__/
 .DS_Store
-data/
+/data/
 *.pt
-models/
+/models/
