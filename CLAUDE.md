@@ -5,6 +5,12 @@ Photo of a chessboard -> FEN -> Stockfish analysis. Portfolio project, possible 
 ## Status
 - Phase 1 done: `src/engine.py` (StockfishEngine class, analyse_position, get_best_move) with tests in `tests/`. Stockfish at /opt/homebrew/bin/stockfish (Mac).
 - Phase 2 (image -> FEN) starting: Stage 0 = download datasets, write loader.
+- Placeholders: `src/pipeline.py` is empty (will become photo -> FEN -> analysis glue). `src/{data,model,vision}/` and `scripts/` exist locally but are empty, so git doesn't track them yet (git only tracks files); `docs/` doesn't exist yet.
+
+## Environment
+- Python 3.12 in `.venv/` (activate with `source .venv/bin/activate`). Deps pinned in `requirements.txt` (`pip freeze > requirements.txt` after installing).
+- Installed so far: chess (python-chess), pytest, ruff. No ML/CV libs yet (torch, torchvision, opencv, numpy to come in Phase 2).
+- Remote: GitHub `origin` (src0210/chess-position-recogniser), branch `main`.
 
 ## Phase 2 plan
 Pipeline: find board corners -> warp top-down -> 64 square crops -> classify (13 classes: 6 white, 6 black, empty) -> assemble FEN -> validate with python-chess.
@@ -23,7 +29,8 @@ Pipeline: find board corners -> warp top-down -> 64 square crops -> classify (13
 - Use board.is_valid() to catch impossible positions from the model.
 
 ## Repo layout
-data/{raw,processed,synthetic,own_photos}/ (gitignored), models/ (gitignored), src/{vision,model}/, scripts/, docs/{experiments.md,datasets.md}, tests/.
+data/{raw,processed,synthetic,own_photos}/ (gitignored), models/ (gitignored), src/data/ (dataset loaders), src/vision/ (corners, warp, square crops), src/model/ (classifier, training), scripts/ (CLI entry points: download, train, evaluate), docs/{experiments.md,datasets.md}, tests/.
+- Import code as `from src.engine import ...`, and run tests/scripts from the repo root.
 
 ## How to work with me
 - I want to understand what is going on in the code. Explain what each change does briefly, and use plan mode before big changes.
