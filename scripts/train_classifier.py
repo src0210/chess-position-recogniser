@@ -6,6 +6,7 @@ history.csv, best.pt (best val whole-board accuracy) and curves.png.
 Usage (from the repo root):
     python scripts/train_classifier.py --name baseline
     python scripts/train_classifier.py --name smoke --epochs 1 --limit 2000
+    python scripts/train_classifier.py --name resnet18_jitter --jitter-variants
 """
 
 import argparse
@@ -97,6 +98,11 @@ def main() -> None:
         help="1 = fully balanced classes, 0.5 = sqrt, 0 = off",
     )
     parser.add_argument("--no-augment", action="store_true")
+    parser.add_argument(
+        "--jitter-variants",
+        action="store_true",
+        help="train on random jittered-corner crop variants (make_square_crops --variants)",
+    )
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
@@ -127,7 +133,9 @@ def main() -> None:
     train_tf = (
         augment.eval_transform() if args.no_augment else augment.train_transform()
     )
-    train_ds = SquareCropDataset("train", transform=train_tf)
+    train_ds = SquareCropDataset(
+        "train", transform=train_tf, use_variants=args.jitter_variants
+    )
     val_ds = SquareCropDataset("val", transform=augment.eval_transform())
     train_labels = train_ds.labels
     if args.limit:
