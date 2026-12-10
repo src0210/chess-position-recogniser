@@ -101,6 +101,9 @@ def main() -> None:
     parser.add_argument("--extra-epochs", type=int, default=10)
     parser.add_argument("--patience", type=int)
     parser.add_argument("--max-hours", type=float)
+    parser.add_argument(
+        "--min-epochs", type=int, default=0, help="no patience stop before"
+    )
     args = parser.parse_args()
 
     random.seed(args.seed)
@@ -160,6 +163,7 @@ def main() -> None:
         soft_target=args.soft_target,
         extra_epochs=args.extra_epochs,
         patience=args.patience,
+        min_epochs=args.min_epochs,
         max_epochs=args.epochs,
         max_hours=args.max_hours,
     )
