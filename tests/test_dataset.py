@@ -106,3 +106,17 @@ def test_variants_on_draws_all_versions(variant_root):
     assert len(ds) == 1  # still one item per (photo, square)
     assert {dominant_channel(ds[0][0]) for _ in range(30)} == {0, 1, 2}
     assert ds.labels == [6]
+
+
+def test_multi_source_dataset(fake_root, tmp_path, monkeypatch):
+    import src.model.dataset as dataset_module
+
+    monkeypatch.setitem(dataset_module.SQUARE_ROOTS, "chessred2k", fake_root)
+    monkeypatch.setitem(dataset_module.SQUARE_ROOTS, "chesscog", fake_root)
+    ds = dataset_module.multi_source_dataset("train", ["chessred2k", "chesscog"])
+    assert len(ds) == 4 and ds.labels == [6, 0, 6, 0]
+    assert ds.set_names == ["chessred", "chessred", "chesscog", "chesscog"]
+    # a source without the split is skipped (only one val crop in fake_root)
+    monkeypatch.setitem(dataset_module.SQUARE_ROOTS, "chessred_pseudo", tmp_path / "x")
+    with pytest.raises(ValueError):
+        dataset_module.multi_source_dataset("val", ["chessred_pseudo"])

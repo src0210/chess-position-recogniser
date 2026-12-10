@@ -7,8 +7,10 @@ from pathlib import Path
 
 import torch
 from PIL import Image
-from torch.utils.data import Dataset
+from torch.utils.data import ConcatDataset, Dataset
 from torchvision.transforms.v2 import functional as F
+
+from src.data.sources import SET_OF, SQUARE_ROOTS
 
 DEFAULT_ROOT = Path("data/processed/chessred2k_squares")
 
@@ -36,8 +38,10 @@ class SquareCropDataset(Dataset):
         root: Path = DEFAULT_ROOT,
         transform: Callable[[Image.Image], torch.Tensor] = to_tensor,
         use_variants: bool = False,
+        set_name: str = "chessred",
     ):
         self.root = Path(root)
+        self.set_name = set_name  # which physical chess set these crops show
         self.transform = transform
         self.rows, variant_paths = [], defaultdict(list)
         with open(self.root / "manifest.csv", newline="") as f:
@@ -78,3 +82,33 @@ class SquareCropDataset(Dataset):
             int(row["image_id"]),
             row["square"],
         )
+
+
+def multi_source_dataset(
+    split: str,
+    sources: list[str],
+    transform: Callable[[Image.Image], torch.Tensor] = to_tensor,
+    use_variants: bool = False,
+) -> ConcatDataset:
+    """Crops of several sources joined into one dataset (sources lacking the split
+    are skipped). Adds `.labels` and `.set_names` (one per item) for the sampler."""
+    parts = []
+    for source in sources:
+        try:
+            parts.append(
+                SquareCropDataset(
+                    split,
+                    SQUARE_ROOTS[source],
+                    transform,
+                    use_variants,
+                    set_name=SET_OF[source],
+                )
+            )
+        except (ValueError, FileNotFoundError):  # e.g. no val split for pseudo
+            continue
+    if not parts:
+        raise ValueError(f"no crops for split {split!r} in sources {sources}")
+    combined = ConcatDataset(parts)
+    combined.labels = [label for part in parts for label in part.labels]
+    combined.set_names = [part.set_name for part in parts for _ in part.labels]
+    return combined

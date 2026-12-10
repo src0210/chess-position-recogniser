@@ -59,3 +59,17 @@ def test_predict_shapes():
     assert out["y_pred"].shape == (8,)
     assert out["image_ids"].tolist() == [1, 1, 1, 1, 2, 2, 2, 2]
     assert ((out["confidence"] > 0) & (out["confidence"] <= 1)).all()
+
+
+def test_grouped_sampler_gives_each_group_an_equal_share():
+    # group "a" has 90 items, group "b" only 10: draws should still be ~50/50
+    labels = [0] * 60 + [1] * 30 + [0] * 5 + [1] * 5
+    groups = ["a"] * 90 + ["b"] * 10
+    sampler = make_balanced_sampler(labels, groups=groups, num_samples=4000)
+    drawn = list(sampler)
+    assert len(drawn) == 4000
+    share_b = sum(groups[i] == "b" for i in drawn) / len(drawn)
+    assert 0.45 < share_b < 0.55
+    # classes balanced within group "a" too
+    in_a = [labels[i] for i in drawn if groups[i] == "a"]
+    assert 0.45 < in_a.count(1) / len(in_a) < 0.55

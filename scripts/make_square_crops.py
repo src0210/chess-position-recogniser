@@ -1,14 +1,16 @@
-"""Cut every ChessReD2K photo into 64 square crops and write a manifest.
+"""Cut every corner-labelled photo of one source into 64 square crops + a manifest.
 
-Decoding 3000x3000 JPEGs is the slow part, so we do it once here instead of every
-training epoch. Output:
-    data/processed/chessred2k_squares/<image_id>/<square>.jpg   (e.g. 00042/e4.jpg)
-    data/processed/chessred2k_squares/manifest.csv              (one row per crop)
+Decoding big photos is the slow part, so we do it once here instead of every
+training epoch. Output (root per source, see src/data/sources.py SQUARE_ROOTS):
+    <root>/<image_id>/<square>.jpg   (e.g. 00042/e4.jpg)
+    <root>/manifest.csv              (one row per crop)
 
 Usage (from the repo root):
     python scripts/make_square_crops.py
     # plus 4 jittered-corner versions of every train photo (corners moved up to 3%)
     python scripts/make_square_crops.py --variants 4 --jitter-max 3
+    python scripts/make_square_crops.py --source chessred_pseudo --variants 1
+    python scripts/make_square_crops.py --source chesscog --variants 2
 """
 
 import argparse
@@ -23,8 +25,8 @@ import chess
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so `src` imports work
-from src.data.chessred import ChessredSample, load_chessred
 from src.data.labels import board_fen_to_labels
+from src.data.sources import SOURCES, SQUARE_ROOTS, BoardPhoto, load_board_photos
 from src.vision.squares import crop_squares, jitter_corners
 
 FIELDS = [
@@ -39,13 +41,13 @@ FIELDS = [
 ]
 
 
-def process(job: tuple[ChessredSample, str, Path, int, float, int]) -> list[dict]:
+def process(job: tuple[BoardPhoto, Path, int, float, int]) -> list[dict]:
     """Crop one photo (true corners + jittered variants); return its manifest rows.
 
     Runs in a worker process. Variant 0 uses the true corners and keeps the old
     path <image_id>/<square>.jpg; variant k >= 1 goes to <image_id>/v<k>/<square>.jpg.
     """
-    sample, split, out_root, n_variants, jitter_max, seed = job
+    sample, out_root, n_variants, jitter_max, seed = job
     labels = board_fen_to_labels(sample.board_fen)
     image = Image.open(sample.image_path).convert("RGB")  # decode once
     # One random stream per photo, so results don't depend on which worker ran it
@@ -69,7 +71,7 @@ def process(job: tuple[ChessredSample, str, Path, int, float, int]) -> list[dict
                     "square": name,
                     "image_id": sample.image_id,
                     "game_id": sample.game_id,
-                    "split": split,
+                    "split": sample.split,
                     "camera": sample.camera,
                     "variant": variant,
                 }
@@ -79,11 +81,9 @@ def process(job: tuple[ChessredSample, str, Path, int, float, int]) -> list[dict
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=Path("data/raw/chessred"))
-    parser.add_argument(
-        "--out", type=Path, default=Path("data/processed/chessred2k_squares")
-    )
-    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--source", default="chessred2k", choices=SOURCES)
+    parser.add_argument("--out", type=Path, help="default: SQUARE_ROOTS[source]")
+    parser.add_argument("--workers", type=int, default=4)  # 8 GB Mac: keep it modest
     parser.add_argument(
         "--variants",
         type=int,
@@ -98,18 +98,19 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
+    args.out = args.out or SQUARE_ROOTS[args.source]
+    args.out.mkdir(parents=True, exist_ok=True)
 
     jobs = [
         (
             sample,
-            split,
             args.out,
             args.variants if split == "train" else 0,
             args.jitter_max,
             args.seed,
         )
         for split in ("train", "val", "test")
-        for sample in load_chessred(args.root, split, subset="2k")
+        for sample in load_board_photos(args.source, split)
     ]
     print(f"Cropping {len(jobs)} photos with {args.workers} workers...")
     start = time.time()

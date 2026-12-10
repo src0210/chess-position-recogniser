@@ -48,13 +48,31 @@ def class_balance_weights(labels: list[int], power: float = 1.0) -> torch.Tensor
 
 
 def make_balanced_sampler(
-    labels: list[int], power: float = 1.0, seed: int = 0
+    labels: list[int],
+    power: float = 1.0,
+    seed: int = 0,
+    groups: list[str] | None = None,
+    num_samples: int | None = None,
 ) -> WeightedRandomSampler:
-    """Draws len(labels) samples per epoch, with replacement, by class_balance_weights."""
+    """Draws num_samples (default len(labels)) items per epoch, with replacement.
+
+    Classes are balanced by class_balance_weights. With `groups` (e.g. the chess
+    set of each item), classes are balanced within each group and every group
+    gets an equal share of the draws, however many items it has.
+    """
+    if groups is None:
+        weights = class_balance_weights(labels, power)
+    else:
+        weights = torch.zeros(len(labels), dtype=torch.double)
+        names = sorted(set(groups))
+        for name in names:
+            idx = [i for i, g in enumerate(groups) if g == name]
+            w = class_balance_weights([labels[i] for i in idx], power)
+            weights[idx] = w / w.sum() / len(names)  # each group sums to 1/n
     generator = torch.Generator().manual_seed(seed)
     return WeightedRandomSampler(
-        class_balance_weights(labels, power),
-        num_samples=len(labels),
+        weights,
+        num_samples=num_samples or len(labels),
         replacement=True,
         generator=generator,
     )
