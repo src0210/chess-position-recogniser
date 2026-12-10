@@ -34,7 +34,7 @@
 | val | 2,192 | 20 | 330 / 3 |
 | test | 2,129 | 20 | 306 / 3 |
 
-We use these official splits so results are comparable with the paper.
+We use these official splits so results are comparable with the paper. Since Stage 4b (auto-suggested corners), the whole pipeline also runs on photos without corner labels, so we evaluate on the **full** val/test splits (`scripts/evaluate_full_test.py`), like the paper.
 
 ### Label format (things to know)
 - `annotations.pieces`: one entry per **occupied** square: `image_id`, `category_id`, `chessboard_position` (e.g. `"e4"`). Empty squares are not listed. Category 12 ("empty") exists but is never used.

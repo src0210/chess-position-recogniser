@@ -187,3 +187,34 @@ Trained on ChessReD2K train (1,442 photos), with augmentation (rotation, perspec
 - Caveats: same single chess set, square ChessReD photos (non-square phone photos are squashed to 512×512, untested), a1 simulated from labels.
 
 Demo without taps: `python scripts/analyse_photo.py --chessred-id 3921 --auto-corners --side b`.
+
+## 2026-12-10: Full ChessReD test split, no labels used (Bonus 1)
+
+**Setup** (`scripts/evaluate_full_test.py`): every photo of the official split goes photo → suggested corners (Stage 4b detector) → classifier → orientation → clean-up → FEN, and is compared with the true FEN. Two settings:
+- **Automatic:** orientation guessed from the pieces. Nothing from the labels is used, like the paper.
+- **Perfect a1 tap:** the rotation with the fewest wrong squares. Labels are used for orientation only, simulating the app's a1 tap.
+
+Per-photo rows in `models/full_eval/full_<split>_rows.csv`, summaries in `full_<split>_summary.json`.
+
+**Results**, full official test split: 2,129 photos, 20 games, the same split as the paper.
+
+| | Boards with no mistakes | ≤1 mistake | Mean wrong squares | Per-square error |
+|---|---|---|---|---|
+| Paper: ResNeXt-101, whole image | 15.26% | 25.92% | 3.40 | 5.31% |
+| Ours, baseline classifier, automatic | 94.22% | 97.56% | 0.32 | 0.50% |
+| Ours, jitter classifier, **automatic** | **95.26%** | 97.46% | 0.31 | 0.49% |
+| Ours, jitter classifier, perfect a1 tap | **97.09%** | 99.39% | 0.04 | 0.06% |
+
+Val (2,192 photos): automatic 91.97%, a1 tap 97.03% (jitter classifier).
+
+**Breakdown (test, jitter classifier):**
+- **Detector:** found the board in **all 2,129 photos** (and all 2,192 val). 1,823 of these test photos have no corner labels, so the detector had never been checked on them before; their results match the 2K subset (a1 tap 97.0% vs 97.7%).
+- **Cameras:** all three within 97.0–97.3% (a1 tap).
+- **Games:** 93–100% per game (a1 tap).
+- **Piece count:** automatic = a1 tap for 17+ pieces (~97%). With ≤8 pieces automatic drops to 76% (val: 55%) vs 98% with a1, all due to the orientation guess. A confident guess was right 99.95% of the time on test (99.3% on val), on 94% of photos.
+- **Worst photos** (`full_test_worst.png`): the board is found correctly in all of them. The errors are the classifier's on distant, low-angle shots where the pieces are tiny and crowded. The worst has 5 wrong squares.
+
+**What this does and doesn't show:**
+- On ChessReD's own setting, the modular pipeline (find board → crop squares → classify → chess rules) is far ahead of the paper's end-to-end model: **95% vs 15%** boards fully correct, with no labels. Splitting the problem makes it much easier to learn from 1,442 labelled photos.
+- It is still **one chess set, one board design, one room**. Training and test differ by game, not by look. Robustness to other sets and boards is untested and is now the main open question: synthetic data and own photos.
+- The paper's model takes the whole photo with no board localisation, so this is a comparison of approaches, not of identical models. Our corner detector and classifier were trained with ChessReD2K corner labels, which the paper's model didn't use.
