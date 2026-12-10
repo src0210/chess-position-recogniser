@@ -131,3 +131,26 @@ Code: `src/pipeline.py` (`recognise_board`, `clean_up`, `infer_orientation`), ev
 - A 0.99 flag threshold highlights about one square every 4–5 scans and catches most mistakes. The misses are the edge-square occlusion errors (e.g. demo photo #32: h7 empty → pawn, confident and unflagged). Those still rely on the user's eye on the review screen.
 - Asking for the a1 corner is worth it: without it, endgames often get the wrong orientation. With it, the background guess is a reliable second check that never cried wolf on val or test.
 - These numbers still use labelled corners and the single ChessReD set.
+
+## 2026-12-10: Retraining with jittered corners (Stage 4a)
+
+**Why:** taps (and auto-suggested corners) won't be as precise as ChessReD's labels, and the baseline dropped to 47% boards exact at 4% corner error.
+
+**Setup** (run `models/runs/20261210_102112_resnet18_jitter`): identical to the baseline (same seed, epochs, sampling, augmentation) except that each train crop is drawn at random from 5 cached versions: the true corners plus 4 cut with every corner moved a random 0–3% of board size (`make_square_crops.py --variants 4 --jitter-max 3`, `--jitter-variants`). Val/test crops stay at the true corners. **Both models are kept**; the jittered one is now the default in `analyse_photo.py`.
+
+**Results** (boards fully correct; jitter curve = crops cut in memory with every corner moved exactly that far, same seed for both models):
+
+| | Baseline val | Jitter val | Baseline test | Jitter test |
+|---|---|---|---|---|
+| Classifier only, cached clean crops | 97.0% | 97.0% | 95.4% | **97.1%** |
+| Full pipeline, after clean-up | 97.0% | **98.5%** | 96.4% | **98.0%** |
+| Corner error 0% | 96.4% | 97.0% | 95.1% | 96.4% |
+| 1% | 96.1% | 96.4% | 96.7% | 95.8% |
+| 2% | 88.8% | **94.5%** | 89.5% | **92.2%** |
+| 3% | 71.8% | **82.1%** | 69.3% | **85.0%** |
+| 4% | 46.7% | **64.8%** | 44.8% | **64.4%** |
+
+- Charts: `models/runs/jitter_compare_val.png`, `models/runs/jitter_compare_test.png`.
+- Jitter training cost nothing on clean corners and made the model much more forgiving: at 3% corner error, test boards exact went from 69% to 85%.
+- Test, jittered model, full pipeline: clean-up fixed 5 boards and broke 0; 100% legal; flags at 0.99 caught 84.6% of wrong squares at 0.26 flags per board; 99.3% of boards fully correct or with every mistake flagged.
+- Beyond ~2% the curve still drops. So precise corners (loupe and drag handles, or a good auto-suggestion) still matter, and training with larger jitter (e.g. 5%) is a possible follow-up.
