@@ -14,7 +14,7 @@ import torch
 from PIL import Image
 from torch import nn
 
-from src.data.labels import CLASSES, labels_to_board_fen
+from src.data.labels import CLASSES, EMPTY, labels_to_board_fen
 from src.engine import Analysis, analyse_position
 from src.model.augment import eval_transform
 from src.vision.squares import crop_squares
@@ -136,9 +136,11 @@ def orientation_score(labels) -> float:
     return float(score)
 
 
-ORIENTATION_MARGIN = (
-    1.0  # best minus second-best score needed to call a guess "confident"
-)
+# Best minus second-best score needed to call a guess "confident"
+ORIENTATION_MARGIN = 1.0
+# With few pieces (endgames, passed pawns) a wrong rotation can look plausible,
+# so the guess is never called confident below this many pieces.
+ORIENTATION_MIN_PIECES = 9
 
 
 def infer_orientation(probs: np.ndarray) -> tuple[int, list[float], bool]:
@@ -146,7 +148,9 @@ def infer_orientation(probs: np.ndarray) -> tuple[int, list[float], bool]:
     scores = [orientation_score(rotate_rows(probs, k).argmax(1)) for k in range(4)]
     ranked = sorted(scores, reverse=True)
     best = int(np.argmax(scores))
-    return best, scores, ranked[0] - ranked[1] >= ORIENTATION_MARGIN
+    n_pieces = int((probs.argmax(1) != EMPTY).sum())
+    confident = ranked[0] - ranked[1] >= ORIENTATION_MARGIN
+    return best, scores, confident and n_pieces >= ORIENTATION_MIN_PIECES
 
 
 # ---------------------------------------------------------------- legality
@@ -239,7 +243,9 @@ def clean_up(probs: np.ndarray) -> tuple[np.ndarray, list[Change]]:
 
 # ---------------------------------------------------------------- whole board
 
-FLAG_THRESHOLD = 0.9  # squares whose top probability is below this get flagged
+FLAG_THRESHOLD = (
+    0.99  # tuned on val; squares whose top probability is below this get flagged
+)
 
 
 @dataclass
