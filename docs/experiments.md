@@ -84,3 +84,20 @@ Every class has F1 ≥ 0.995 on test. 19 wrong squares out of 19,584.
 - Board-level clean-up using the probabilities: exactly one king per side, no pawns on ranks 1/8. 1.6% of predicted boards are illegal and could be fixed this way.
 - Square-root balancing (`--balance-power 0.5`). Less important now that empty-square errors are rare.
 - The biggest gap is not the classifier: we need **automatic corner detection** to run on any photo (and on the 8,722 ChessReD images without corner labels), then other chess sets (synthetic data, own photos).
+
+## 2026-12-10: How precise must corner taps be? (Stage 3)
+
+**Setup:** `scripts/corner_jitter_experiment.py`, Stage 2 model, val 2K photos (330). Each true corner is moved by a fixed distance in a random direction, given as a % of the board's side length in pixels (1 square = 12.5%; median board side ≈ 1,400 px in the 3000 px photos). Crops are cut fresh in memory, not from the JPEG cache.
+
+| Corner error (% of board) | ≈ px in photo | Square acc | Boards fully correct | Boards ≤1 wrong |
+|---|---|---|---|---|
+| 0 | 0 | 99.93% | 96.4% | 99.4% |
+| 0.5 | 7 | 99.95% | 97.3% | 99.7% |
+| 1 | 14 | 99.94% | 96.1% | 100% |
+| 2 | 28 | 99.78% | 88.8% | 97.6% |
+| 3 | 42 | 99.00% | 71.8% | 86.1% |
+| 4 | 56 | 97.03% | 46.7% | 65.8% |
+
+- At 0% we get 96.4% instead of the 97.0% from cached crops (2 boards). The cached crops went through JPEG compression and these didn't, a small train/test mismatch. Worth saving the cache losslessly (or not caching) in future.
+- **Takeaway for the app:** taps within ~1% of the board size (about ⅛ of a square) cost nothing; 2% costs ~8 points of board accuracy; 4% halves it. On a phone where the board is ~270 pt wide, 1% is under 3 pt, while a finger tap is typically off by 5–10 pt. So **the app needs a precise way to place corners**: draggable corner handles with a magnifier loupe, and/or an auto-suggested quad.
+- Follow-up: retrain with corner-jitter augmentation (random 0–3% corner shifts when cropping) so the classifier tolerates sloppier taps. This needs crops cut on the fly or several cached variants.
