@@ -127,6 +127,14 @@ def main() -> None:
     parser.add_argument("--extra-epochs", type=int, default=10)
     parser.add_argument("--patience", type=int, help="epochs without improvement")
     parser.add_argument("--max-hours", type=float)
+    parser.add_argument(
+        "--min-epochs", type=int, default=0, help="no patience stop before"
+    )
+    parser.add_argument(
+        "--resume",
+        type=Path,
+        help="continue this run folder from last.pt (pass the same other flags)",
+    )
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
@@ -139,8 +147,11 @@ def main() -> None:
 
     seed_everything(args.seed)
     device = pick_device()
-    run_dir = Path("models/runs") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.name}"
-    run_dir.mkdir(parents=True)
+    if args.resume:
+        run_dir = args.resume
+    else:
+        run_dir = Path("models/runs") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.name}"
+        run_dir.mkdir(parents=True)
     config = {
         **vars(args),
         "device": str(device),
@@ -151,7 +162,8 @@ def main() -> None:
             for k in ("SIDE_MARGIN", "BOTTOM_MARGIN", "ASPECT", "CROP_SIZE")
         },
     }
-    (run_dir / "config.json").write_text(json.dumps(config, indent=2, default=str))
+    config_name = "config_resume.json" if args.resume else "config.json"
+    (run_dir / config_name).write_text(json.dumps(config, indent=2, default=str))
     print(f"Run folder: {run_dir}  (device: {device})")
 
     train_tf = (
@@ -224,12 +236,31 @@ def main() -> None:
         soft_target=args.soft_target,
         extra_epochs=args.extra_epochs,
         patience=args.patience,
+        min_epochs=args.min_epochs,
         max_epochs=args.epochs,
         max_hours=args.max_hours,
     )
     fields = history_fields(set_names)
     history, best, reason = [], -1.0, None
-    for epoch in range(1, args.epochs + 1):
+    if args.resume:
+        # Pick up where the run stopped: weights (+ optimizer if saved), history,
+        # learning-rate schedule position, stopping counters and time used
+        last = torch.load(run_dir / "last.pt", map_location=device)
+        model.load_state_dict(last["model"])
+        if "optimizer" in last:
+            optimizer.load_state_dict(last["optimizer"])
+        with open(run_dir / "history.csv", newline="") as f:
+            history = [
+                {k: float(v) if k != "epoch" else int(v) for k, v in r.items()}
+                for r in csv.DictReader(f)
+            ]
+        for r in history:
+            scheduler.step()
+            stopper.update([r[f"{n}_board_exact"] for n in set_names])
+        stopper.start -= sum(r["seconds"] for r in history)
+        best = max(r["score"] for r in history)
+        print(f"Resumed after epoch {len(history)} (best so far {best:.4f})")
+    for epoch in range(len(history) + 1, args.epochs + 1):
         start = time.time()
         lr = scheduler.get_last_lr()[0]
         print(f"Epoch {epoch}/{args.epochs}  lr {lr:.2e}")
@@ -282,6 +313,7 @@ def main() -> None:
             "model": model.state_dict(),
             "config": config,
             "epoch": epoch,
+            "optimizer": optimizer.state_dict(),  # for an exact --resume
             "val_metrics": {
                 n: {k: v for k, v in m.items() if k != "per_class"}
                 for n, m in metrics.items()

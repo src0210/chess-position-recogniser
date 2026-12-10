@@ -7,7 +7,7 @@ a reason string when training should stop, else None. Rules, first match wins:
     soft target   every set reached `soft_target` (e.g. 90%) at epoch E -> at most
                   `extra_epochs` more epochs after E
     patience      the combined score (mean over sets) hasn't improved for
-                  `patience` epochs
+                  `patience` epochs (ignored before `min_epochs`)
     max epochs / max hours   hard caps
 """
 
@@ -21,6 +21,7 @@ class EarlyStopper:
     soft_target: float | None = None
     extra_epochs: int = 10
     patience: int | None = None
+    min_epochs: int = 0
     max_epochs: int | None = None
     max_hours: float | None = None
     best: float = float("-inf")
@@ -56,7 +57,11 @@ class EarlyStopper:
                 f"{self.extra_epochs} epochs after soft target {self.soft_target} "
                 f"(reached at epoch {self.soft_reached_epoch})"
             )
-        if self.patience is not None and self.epoch - self.best_epoch >= self.patience:
+        if (
+            self.patience is not None
+            and self.epoch >= self.min_epochs
+            and self.epoch - self.best_epoch >= self.patience
+        ):
             return f"no improvement for {self.patience} epochs"
         if self.max_epochs is not None and self.epoch >= self.max_epochs:
             return f"max epochs ({self.max_epochs})"

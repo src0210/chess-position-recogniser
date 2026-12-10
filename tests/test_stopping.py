@@ -40,3 +40,16 @@ def test_max_epochs_and_no_rules():
 def test_max_hours():
     s = EarlyStopper(max_hours=0.0)
     assert "max hours" in s.update([0.1])
+
+
+def test_min_epochs_delays_patience():
+    s = EarlyStopper(patience=1, min_epochs=4)
+    epoch, reason = run(s, [[0.9], [0.5], [0.5], [0.5], [0.5]])
+    assert epoch == 4 and "no improvement" in reason
+
+
+def test_resume_carries_counters():
+    # resuming after epoch 6, best was epoch 3 with combined 0.88
+    s = EarlyStopper(patience=3, min_epochs=10, epoch=6, best=0.88, best_epoch=3)
+    epoch, reason = run(s, [[0.8]] * 6)
+    assert epoch == 10 and "no improvement" in reason
