@@ -21,7 +21,8 @@ from src.model.classifier import load_classifier
 from src.model.train import pick_device
 from src.pipeline import BoardResult, analyse_board, recognise_board
 
-DEFAULT_RUN = Path("models/runs/20261209_234723_resnet18_balanced")
+# Trained on jittered corners: more forgiving of imprecise taps (docs/experiments.md)
+DEFAULT_RUN = Path("models/runs/20261210_102112_resnet18_jitter")
 
 
 def print_board(result: BoardResult) -> None:
