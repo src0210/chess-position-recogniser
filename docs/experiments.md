@@ -101,3 +101,33 @@ Every class has F1 ≥ 0.995 on test. 19 wrong squares out of 19,584.
 - At 0% we get 96.4% instead of the 97.0% from cached crops (2 boards). The cached crops went through JPEG compression and these didn't, a small train/test mismatch. Worth saving the cache losslessly (or not caching) in future.
 - **Takeaway for the app:** taps within ~1% of the board size (about ⅛ of a square) cost nothing; 2% costs ~8 points of board accuracy; 4% halves it. On a phone where the board is ~270 pt wide, 1% is under 3 pt, while a finger tap is typically off by 5–10 pt. So **the app needs a precise way to place corners**: draggable corner handles with a magnifier loupe, and/or an auto-suggested quad.
 - Follow-up: retrain with corner-jitter augmentation (random 0–3% corner shifts when cropping) so the classifier tolerates sloppier taps. This needs crops cut on the fly or several cached variants.
+
+## 2026-12-10: Photo -> FEN pipeline: orientation, clean-up, flags (Stage 3)
+
+Code: `src/pipeline.py` (`recognise_board`, `clean_up`, `infer_orientation`), evaluated with `scripts/evaluate_pipeline.py` (true corners given as shuffled taps); demo in `scripts/analyse_photo.py`.
+
+**Orientation guess from chess plausibility.** Rotating the board only relabels the 64 crops, so the model runs once. The guess scores each of the 4 relabellings: white pawns below black pawns, no pawns on the back ranks, pieces on their own side.
+- On the **true** positions of all 10,800 ChessReD photos: 96.9% right overall; 100% with 17+ pieces, 97.7% with 9–16, **56% with ≤8**. Endgames with passed pawns can look equally plausible rotated, so the a1 tap matters there.
+- A guess is only called *confident* when it beats the runner-up by ≥1.0 **and** at least 9 pieces are on the board (rule chosen on val). The app should only warn when a confident guess disagrees with the a1 tap.
+
+**Results** (Stage 2 model, a1 tap known unless stated):
+
+| | Val (330) | Test (306, run once) |
+|---|---|---|
+| Boards fully correct, raw | 96.4% | 95.1% |
+| Boards fully correct, after clean-up | **97.0%** | **96.4%** |
+| Boards fixed / broken by clean-up | 2 / 0 | 4 / 0 |
+| Legal positions, raw → after clean-up | 98.5% → 100% | 98.4% → 100% |
+| Wrong squares flagged (threshold 0.99) | 100% (10/10) | 86.7% (13/15) |
+| Boards fully correct or with every mistake flagged | 100% | 99.3% |
+| Flagged squares per board | 0.18 | 0.23 |
+| No a1 tap: orientation right (all / when confident) | 88.5% / 100% | 97.7% / 100% |
+| No a1 tap: share of boards with a confident guess | 82.4% | 93.1% |
+| False "check your a1 tap" warnings | 0% | 0% |
+| No a1 tap: boards fully correct | 85.8% | 94.1% |
+
+**Takeaways:**
+- Clean-up is free accuracy: it never broke a board, and every output is now a legal position Stockfish can analyse.
+- A 0.99 flag threshold highlights about one square every 4–5 scans and catches most mistakes. The misses are the edge-square occlusion errors (e.g. demo photo #32: h7 empty → pawn, confident and unflagged). Those still rely on the user's eye on the review screen.
+- Asking for the a1 corner is worth it: without it, endgames often get the wrong orientation. With it, the background guess is a reliable second check that never cried wolf on val or test.
+- These numbers still use labelled corners and the single ChessReD set.
