@@ -142,19 +142,24 @@ def main() -> None:
             writer.writeheader()
             writer.writerows(history)
 
-        # Best = most photos with every corner within 2%; ties -> lower median error
-        score = m["within_2pct_refined"] - 1e-3 * m["median_worst_refined"]
+        checkpoint = {
+            "model": model.state_dict(),
+            "epoch": epoch,
+            "val": m,
+            "config": vars(args),
+        }
+        # Always keep the latest weights, so stopping a run early loses nothing
+        torch.save(checkpoint, run_dir / "last.pt")
+        # Best = most photos with every corner within 1% (boards stay correct up to
+        # ~1% corner error); ties -> within 2%, then lower median worst-corner error
+        score = (
+            m["within_1pct_refined"]
+            + 1e-3 * m["within_2pct_refined"]
+            - 1e-6 * m["median_worst_refined"]
+        )
         if score > best:
             best = score
-            torch.save(
-                {
-                    "model": model.state_dict(),
-                    "epoch": epoch,
-                    "val": m,
-                    "config": vars(args),
-                },
-                run_dir / "best.pt",
-            )
+            torch.save(checkpoint, run_dir / "best.pt")
             print(f"  saved best.pt (epoch {epoch})")
     print("Done.")
 
