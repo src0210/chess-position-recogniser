@@ -154,3 +154,36 @@ Code: `src/pipeline.py` (`recognise_board`, `clean_up`, `infer_orientation`), ev
 - Jitter training cost nothing on clean corners and made the model much more forgiving: at 3% corner error, test boards exact went from 69% to 85%.
 - Test, jittered model, full pipeline: clean-up fixed 5 boards and broke 0; 100% legal; flags at 0.99 caught 84.6% of wrong squares at 0.26 flags per board; 99.3% of boards fully correct or with every mistake flagged.
 - Beyond ~2% the curve still drops. So precise corners (loupe and drag handles, or a good auto-suggestion) still matter, and training with larger jitter (e.g. 5%) is a possible follow-up.
+
+## 2026-12-10: Auto-suggested corners (Stage 4b)
+
+**Approach** (`src/vision/board_detect.py`):
+- A LRASPP-MobileNetV3 network (ImageNet backbone, BSD licence, phone-sized) segments the 8×8 playing area on a 512×512 copy of the photo.
+- `fit_quad`: largest region → convex hull → the 4 hull points enclosing the most area.
+- `refine_quad`: a robust (Huber) line fit along each side of the region's boundary, ignoring the parts near the corners; neighbouring lines are intersected.
+
+Trained on ChessReD2K train (1,442 photos), with augmentation (rotation, perspective, crops, flips, colour, blur) applied to image and mask together. Batch 8: batch 16 at 512 px made the 8 GB Mac swap, slowing each step from 0.7 s to 20+ s.
+
+**Training:** run `models/board_runs/20261210_125417_lraspp`, stopped at epoch 30 (planned 40). The share of val photos with every corner within 1% rose 37% → 96% → 99% (epoch 29). The kept checkpoint is **epoch 15** (95.8% within 1%, lowest median error 0.51%). The script's selection rule (within 2%, then median) didn't match the within-1% metric used for early stopping, and epoch 29's weights weren't saved. The script now selects by within-1% and always saves `last.pt`. Next retrain (with pseudo-labels / new photos) should recover the epoch-29 level.
+
+**Results** ("worst corner" = the largest of a photo's 4 corner errors, % of board size):
+
+| | Val (330) | Test (306, run once) |
+|---|---|---|
+| No board found | 0 | 0 |
+| Median worst corner: rough fit → refined | 1.85% → **0.52%** | 1.89% → **0.51%** |
+| 90th percentile worst corner, refined | 0.82% | 0.85% |
+| All 4 corners within 1%: rough → refined | 3% → **95.8%** | 4% → **94.8%** |
+| All 4 corners within 2%, refined | 99.7% | **100%** |
+| Boards fully correct with suggested corners: baseline classifier | 97.6% | 96.4% |
+| Boards fully correct with suggested corners: **jitter classifier** | **98.8%** | **97.7%** |
+| (for reference) jitter classifier with labelled corners, after clean-up | 98.5% | 98.0% |
+
+**Takeaways:**
+- The suggested corners are about as good as the hand labels: the full pipeline with **no taps at all** (except a1) gets 97.7% of test boards exactly right.
+- Line-fit refinement is essential: the rough quad alone is rarely within 1%.
+- The jitter-trained classifier is worth it here too: +1.2 to +1.3 points over the baseline with suggested corners.
+- Even the worst val suggestion (2.04%) looks right by eye (`board_worst_val.png`).
+- Caveats: same single chess set, square ChessReD photos (non-square phone photos are squashed to 512×512, untested), a1 simulated from labels.
+
+Demo without taps: `python scripts/analyse_photo.py --chessred-id 3921 --auto-corners --side b`.
