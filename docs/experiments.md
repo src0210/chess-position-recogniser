@@ -44,3 +44,43 @@ Checked visually (`scripts/show_square_crops.py`) on photos taken from White's f
 | test | 306 | 19,584 | 67.9% |
 
 Queens are the rarest piece (838 white queens in train; 125 black queens in val), so per-class results for queens will be noisy.
+
+## 2026-12-10: Baseline ResNet18 on square crops (Stage 2)
+
+**Setup** (run `models/runs/20261209_234723_resnet18_balanced`, commit fc72d71):
+- ImageNet-pretrained ResNet18, last layer replaced by a 13-class one. Input is the 96×160 crop.
+- Fully class-balanced sampling (`--balance-power 1`): each class is ~1/13 of every batch.
+- Augmentation: small affine (±3°, ±5% shift, 0.9–1.1 scale), horizontal flip, colour jitter (brightness/contrast 0.3, saturation 0.2, hue 0.02), random shading ramp (p=0.5, darkest edge ×0.4–1), mild blur (p=0.2).
+- AdamW, lr 3e-4, weight decay 1e-4, cosine schedule, 12 epochs, batch 128, on the Apple GPU (MPS). About 7–11 min per epoch, ~1h50 total.
+- The best checkpoint is picked by val whole-board accuracy. That was the last epoch (12).
+
+**Results:**
+
+| Metric | Val (330 boards) | Test (306 boards) | Paper, ResNeXt-101 whole image (full test, 2,129) |
+|---|---|---|---|
+| Per-square accuracy | 99.94% | 99.90% | ~94.7% |
+| Occupancy accuracy (empty vs piece) | 99.99% | 99.95% | n/a |
+| Boards fully correct | **97.0%** | **95.4%** | 15.26% |
+| Boards with ≤1 mistake | 99.4% | 99.3% | 25.92% |
+| Mean wrong squares per board | 0.04 | 0.06 | 3.40 |
+| Predicted boards that are legal positions | 98.5% | 98.4% | n/a |
+
+Every class has F1 ≥ 0.995 on test. 19 wrong squares out of 19,584.
+
+**Caveats:**
+- Our test set is ChessReD2K test (3 games), not the paper's full test (20 games). Our pipeline also gets the **ground-truth corners**, while the paper's model has to find the board itself. So this measures the classifier, not a full photo → FEN system. Not a like-for-like comparison.
+- Train and test use the **same single chess set**, so this says nothing yet about other sets.
+- Val is only 3 games of very similar consecutive photos, so it jumps around between epochs (epoch 5 fell to 57.6% boards exact, then recovered). Treat val differences of a few % with caution.
+
+**Training curve:** board-exact on val went 76% → 87% → 89% → 86% → 58% → 94% → 94% → 96% → 93% → 94% → 96% → 97%. Train loss kept falling to 0.0004, so the model fits the training crops almost perfectly. Val levelled off at ~93–97% from epoch 6.
+
+**Remaining errors (test error gallery):**
+1. **Empty edge squares predicted as a piece** (h7, g6, g3, h2, h1, g5…): mostly table in the crop, with the top of the piece standing in front at the bottom. This is the known side effect of upward-extended crops.
+2. **Pieces hidden behind other pieces** (d3 b→B, e3 P→N, e6 p→n).
+3. One hard photo (#24) holds 5 of the 19 test mistakes.
+
+**Ideas for next:**
+- Tell the model exactly where its square is, e.g. a 4th input channel with the square's outline, so a piece top poking in from the square in front is easier to ignore.
+- Board-level clean-up using the probabilities: exactly one king per side, no pawns on ranks 1/8. 1.6% of predicted boards are illegal and could be fixed this way.
+- Square-root balancing (`--balance-power 0.5`). Less important now that empty-square errors are rare.
+- The biggest gap is not the classifier: we need **automatic corner detection** to run on any photo (and on the 8,722 ChessReD images without corner labels), then other chess sets (synthetic data, own photos).

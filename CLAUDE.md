@@ -7,7 +7,9 @@ Photo of a chessboard -> FEN -> Stockfish analysis. Portfolio project, possible 
 - Phase 2 (image -> FEN), Stage 0 done: ChessReD in `data/raw/chessred/` (see docs/datasets.md). `src/data/chessred.py`: `load_chessred(root, split, subset="full"|"2k")` -> list of `ChessredSample` (image_path, board_fen, game_id, move_id, camera, corners). Official game-level splits; images are loaded lazily (paths only).
 - ChessReD corners (2K subset only) are named from White's view: bottom_left=a1, bottom_right=h1, top_right=h8, top_left=a8 (confirmed visually). ChessReD uses ONE chess set.
 - Stage 1 done: `src/data/labels.py` (CLASSES, 0 = empty; FEN <-> 64 labels, a1 = index 0). `src/vision/squares.py` (corners -> homography -> per-square crop from the photo, extended upward, 96x160). `scripts/make_square_crops.py` caches 132,992 2K crops + manifest.csv in `data/processed/chessred2k_squares/`. `src/model/dataset.py`: `SquareCropDataset(split)` -> (image, label, image_id, square). Design notes in docs/experiments.md.
-- Next: Stage 2 = fine-tune ResNet18 on the crops (class imbalance: ~68% empty), report per-square + whole-board accuracy, per-class, confusion matrix.
+- Stage 2 done: `src/model/{augment,classifier,metrics,train}.py`, `scripts/train_classifier.py` (runs -> models/runs/<time>_<name>/), `scripts/evaluate_classifier.py`. Baseline ResNet18, balanced sampling: test 95.4% boards exact, 99.90% squares (given true corners, single chess set). Details in docs/experiments.md.
+- Full ChessReD (10,800 photos) downloaded and unzipped; only the 2,078 2K photos have corners.
+- Next (to discuss): automatic corner detection, board-level legality clean-up, other chess sets (synthetic / own photos).
 - Placeholder: `src/pipeline.py` is empty (will become photo -> FEN -> analysis glue).
 
 ## Environment
