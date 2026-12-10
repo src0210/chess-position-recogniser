@@ -114,3 +114,20 @@ def test_real_split_sizes():
     two_k = load_chessred(REAL_ROOT, "train", subset="2k")
     assert len(two_k) == 1442
     assert all(s.corners is not None for s in two_k)
+
+
+def test_extra_corners_fill_only_unlabelled_photos(fake_root):
+    pseudo = {k: (1.0, 2.0) for k in CORNERS}
+    samples = load_chessred(fake_root, "train", extra_corners={0: pseudo, 1: pseudo})
+    labelled, unlabelled = samples
+    assert labelled.corners["bottom_left"] == (10.0, 40.0)  # label kept
+    assert labelled.corners_source == "label"
+    assert unlabelled.corners["bottom_left"] == (1.0, 2.0)
+    assert unlabelled.corners_source == "pseudo"
+    # photo 2 isn't listed, so it stays without corners
+    assert load_chessred(fake_root, "val", extra_corners={0: pseudo})[0].corners is None
+
+
+def test_default_has_no_pseudo_corners(fake_root):
+    sources = [s.corners_source for s in load_chessred(fake_root, "train")]
+    assert sources == ["label", None]

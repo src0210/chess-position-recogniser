@@ -36,6 +36,9 @@ class ChessredSample:
     camera: str
     # Pixel (x, y) per corner name; only the 2K subset has corners, else None
     corners: dict[str, tuple[float, float]] | None
+    # Where the corners came from: "label" (ChessReD), "pseudo" (our detector,
+    # checked against the FEN; see scripts/make_pseudo_corners.py) or None
+    corners_source: str | None = None
 
 
 def pieces_to_board_fen(pieces: list[tuple[str, int]]) -> str:
@@ -62,9 +65,16 @@ def pieces_to_board_fen(pieces: list[tuple[str, int]]) -> str:
 
 
 def load_chessred(
-    root: Path, split: Split, subset: Subset = "full"
+    root: Path,
+    split: Split,
+    subset: Subset = "full",
+    extra_corners: dict[int, dict[str, tuple[float, float]]] | None = None,
 ) -> list[ChessredSample]:
-    """Load one official split. `root` is the folder holding annotations.json."""
+    """Load one official split. `root` is the folder holding annotations.json.
+
+    extra_corners ({image_id: corners}) fills in corners for photos that have no
+    labelled ones (e.g. pseudo-labels). Labelled corners are never overwritten.
+    """
     root = Path(root)
     with open(root / "annotations.json") as f:
         data = json.load(f)
@@ -91,6 +101,12 @@ def load_chessred(
             fen = pieces_to_board_fen(pieces_by_image[image_id])
         except ValueError as e:
             raise ValueError(f"Bad labels for {img['file_name']}: {e}") from e
+        corners, source = corners_by_image.get(image_id), None
+        if corners is not None:
+            source = "label"
+        elif extra_corners and image_id in extra_corners:
+            corners = {k: tuple(v) for k, v in extra_corners[image_id].items()}
+            source = "pseudo"
         samples.append(
             ChessredSample(
                 image_id=image_id,
@@ -99,7 +115,8 @@ def load_chessred(
                 game_id=img["game_id"],
                 move_id=img["move_id"],
                 camera=img["camera"],
-                corners=corners_by_image.get(image_id),
+                corners=corners,
+                corners_source=source,
             )
         )
     return samples
