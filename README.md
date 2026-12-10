@@ -36,7 +36,7 @@ Training and evaluation scripts are in `scripts/` (`train_classifier.py`, `train
 
 ## Limitations
 
-- **One chess set.** ChessReD uses a single set, board and room. Training and test differ by game, not by appearance, so performance on other sets is untested. That's the next step: a cross-dataset test, synthetic data, and photos of other sets.
+- **One chess set.** ChessReD uses a single set, board and room. On a different set (Chesscog's rendered wooden set) the pipeline currently gets **0%** of boards right: it reads the brown "black" pieces as white, and the corner detector doesn't recognise a borderless wooden board. Training on more varied sets (Chesscog's train split, synthetic data, real photos) is the next step.
 - Without the a1 tap, endgames with few pieces can be read the wrong way round (76% fully correct with ≤8 pieces).
 - The remaining errors are mostly on distant, low-angle shots, and on far-edge squares where the piece in front pokes into the crop.
 

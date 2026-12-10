@@ -3,7 +3,8 @@
 | Dataset | Source | Licence | Images | Chess sets | Used for |
 |---|---|---|---|---|---|
 | ChessReD | 4TU.ResearchData | CC BY-SA 4.0 | 10,800 (100 games) | 1 | train / val / test |
-| Synthetic | TBD | TBD | TBD | TBD | train |
+| Chesscog (rendered) | OSF (Wölflein & Arandjelović 2021) | CC BY 4.0 | 4,888 (train 4,400 / val 146 / test 342) | 1 (different from ChessReD) | cross-set test (train split not downloaded yet) |
+| Synthetic (own) | TBD | TBD | TBD | TBD | train |
 | Own photos | Taken by me | n/a | TBD | TBD | test / validation only, never trained on |
 
 ## ChessReD (Chess Recognition Dataset)
@@ -61,3 +62,11 @@ ChessReD only labels corners for its 2K subset (1,442 train photos). For the oth
 - **Bias:** small. Acceptance is 96.8–97.3% per camera and 97–99% per piece-count band; the lowest game is 92.4%. Rejected photos look normal and each had a single wrong square, so the hardest photos (distant, low-angle) are slightly under-represented.
 - **Never** used for val/test photos: val would contaminate model selection, and test must stay unseen.
 - Licence: derived from ChessReD (CC BY-SA 4.0), so the pseudo-labels inherit it if ever shared.
+
+## Chesscog rendered dataset
+
+- **Paper:** Wölflein, G. & Arandjelović, O. "Determining Chess Game State from an Image", J. Imaging 7(6):94 (2021). Code: https://github.com/georg-wolflein/chesscog (MIT).
+- **Data:** OSF project https://osf.io/xf3ka/ (DOI 10.17605/OSF.IO/XF3KA). **Licence: CC BY 4.0** (from the OSF API). Files: `val.zip` 223 MB, `test.zip` 522 MB, train 6.7 GB (`train.zip` + `train.z01`, a split archive: merge with `zip -s 0` before unzipping).
+- **Downloaded:** 2026-12-10, val + test only, to `data/raw/chesscog/{val,test}/`.
+- **Contents:** 4,888 positions from Magnus Carlsen games, rendered in Blender from **one 3D chess set**: a wooden board without a white border, light/dark wooden pieces, a wooden table. 1200×800 PNG, camera 45–60° from the side to move, lighting "flash" or "spotlights".
+- **Labels** (`NNNN.json` next to `NNNN.png`): `fen`, `white_turn`, `camera`, `lighting`, `corners`, `pieces` (letter, square, box). **Corners are listed as [a1, a8, h8, h1]** (verified on all 488 val/test images using the piece squares) and mark the playing area, like ChessReD's. `src/data/chesscog.py` renames them to ChessReD's convention.

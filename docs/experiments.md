@@ -222,3 +222,23 @@ Val (2,192 photos): automatic 91.97%, a1 tap 97.03% (jitter classifier).
 ## 2026-12-10: Pseudo-labelling corners for unlabelled train photos (Bonus 2)
 
 Full details in docs/datasets.md ("Pseudo-labelled corners"). In short: 4,891 of 5,037 unlabelled train photos (97.1%) got FEN-verified corners, giving 4.4× the corner-labelled training photos. On held-out labelled val photos the accepted pseudo-corners are within 0.51% median of the hand labels, with no orientation errors. **Not yet used for training** (decision: retrain later together with synthetic data / own photos). The same FEN-check loop can semi-automatically label Sam's own photos once their FENs are known.
+
+## 2026-12-10: Cross-set test on Chesscog's rendered dataset
+
+**Why:** every result so far is on ChessReD's single chess set. Chesscog's dataset (Wölflein & Arandjelović 2021, CC BY 4.0) is rendered from a different 3D set: a wooden board with no white border, light/dark wooden pieces, a wooden table, flash or spotlight lighting, 1200×800 images. We ran our pipeline **untouched** (`scripts/evaluate_chesscog.py`), measuring each part separately.
+
+| | Val (146) | Test (342) |
+|---|---|---|
+| A. Classifier, true corners + a1: boards fully correct | 0% | 0% |
+| A. … mean wrong squares / per-square error | 15.9 / 24.8% | 15.6 / 24.4% |
+| A. … empty-vs-piece error per square | 10.3% | 9.4% |
+| B. Detector: median worst-corner error (squashed / letterboxed) | 33% / 40% | 34% / 41% |
+| B. … boards fully correct with suggested corners + a1 | 0% | 0% |
+| C. Fully automatic: boards fully correct (mean wrong) | 0% (30.5) | 0% (29.8) |
+
+**What broke:**
+- **Colour means something different.** ChessReD's black pieces are black; Chesscog's are brown wood. The classifier calls them white: black pawn → white pawn is the top confusion (1,194 on test), and recall for black pieces is 0–12% (val). White pieces fare better (P 86%, K 82%).
+- **It hallucinates pieces on wood:** empty → K / B (438 / 400 on test). It never saw a wooden board's grain and shading.
+- **The detector learned ChessReD's white paper board**, not "a chessboard": on a borderless wooden board it outlines the wrong region in every image. Letterboxing (padding 3:2 to square) doesn't help; the failure isn't about aspect ratio.
+
+**Conclusion:** the 95% on ChessReD doesn't transfer at all to a different set. Augmentation (colour jitter, shading) can't teach "brown wood = black side"; only data from varied sets can. That makes **multi-set training data** the top priority. Chesscog's own train split (4,400 rendered images, CC BY 4.0, ~6.7 GB) is the obvious first step: train on ChessReD + Chesscog train, keep Chesscog val/test held out, and check ChessReD accuracy doesn't drop. After that, more varied synthetic sets and Sam's own photos.
