@@ -236,6 +236,8 @@ Full details in docs/datasets.md ("Pseudo-labelled corners"). In short: 4,891 of
 | B. … boards fully correct with suggested corners + a1 | 0% | 0% |
 | C. Fully automatic: boards fully correct (mean wrong) | 0% (30.5) | 0% (29.8) |
 
+![ChessReD vs Chesscog: full images and one crop per class, with our model's prediction on each](img/chessred_vs_chesscog.png)
+
 **What broke:**
 - **Colour means something different.** ChessReD's black pieces are black; Chesscog's are brown wood. The classifier calls them white: black pawn → white pawn is the top confusion (1,194 on test), and recall for black pieces is 0–12% (val). White pieces fare better (P 86%, K 82%).
 - **It hallucinates pieces on wood:** empty → K / B (438 / 400 on test). It never saw a wooden board's grain and shading.
