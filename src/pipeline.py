@@ -6,6 +6,7 @@ impossible positions -> flags for uncertain squares.
 """
 
 import math
+from dataclasses import dataclass
 
 import chess
 import numpy as np
@@ -13,7 +14,8 @@ import torch
 from PIL import Image
 from torch import nn
 
-from src.data.labels import CLASSES
+from src.data.labels import CLASSES, labels_to_board_fen
+from src.engine import Analysis, analyse_position
 from src.model.augment import eval_transform
 from src.vision.squares import crop_squares
 
@@ -153,3 +155,144 @@ def infer_orientation(probs: np.ndarray) -> tuple[int, list[float], bool]:
 def is_legal_position(board_fen: str) -> bool:
     """True if the placement is a legal position with either side to move."""
     return any(chess.Board(f"{board_fen} {side} - - 0 1").is_valid() for side in "wb")
+
+
+# ---------------------------------------------------------------- clean-up
+
+
+@dataclass(frozen=True)
+class Change:
+    square: str  # e.g. "e4"
+    before: str  # class symbol, e.g. "K"
+    after: str
+    reason: str
+
+
+WHITE_CLASSES = {CLASSES.index(s) for s in "PNBRQK"}
+BLACK_CLASSES = {CLASSES.index(s) for s in "pnbrqk"}
+MIN_KING_PROB = 0.05  # below this we don't invent a missing king; the user fixes it
+
+
+def clean_up(probs: np.ndarray) -> tuple[np.ndarray, list[Change]]:
+    """Fix impossible boards using each square's next-best class.
+
+    Rules, applied until nothing changes: no pawns on ranks 1/8; one king per
+    side (keep the most confident; restore a missing one if any square
+    believes in it enough); at most 8 pawns and 16 pieces per side (demote the
+    least confident). A square never goes back to a class it was moved away from.
+    """
+    labels = probs.argmax(1)
+    banned = {sq: set() for sq in chess.SQUARES}
+    changes: list[Change] = []
+
+    def set_label(sq: int, new: int, reason: str) -> None:
+        changes.append(
+            Change(chess.square_name(sq), CLASSES[labels[sq]], CLASSES[new], reason)
+        )
+        labels[sq] = new
+
+    def demote(sq: int, ban: set[int], reason: str) -> None:
+        """Move sq to its most likely class that isn't banned."""
+        banned[sq] |= ban | {int(labels[sq])}
+        order = np.argsort(-probs[sq])
+        set_label(sq, int(next(c for c in order if c not in banned[sq])), reason)
+
+    def demote_excess(squares: list[int], limit: int, ban: set[int], reason: str):
+        """Demote the least confident squares until only `limit` remain."""
+        by_confidence = sorted(squares, key=lambda sq: probs[sq, labels[sq]])
+        for sq in by_confidence[: max(len(squares) - limit, 0)]:
+            demote(sq, ban, reason)
+
+    back_ranks = {0, 7}
+    for _ in range(5):  # a demotion can occasionally create a new problem
+        n_changes = len(changes)
+        for sq in chess.SQUARES:
+            is_pawn = labels[sq] in (WHITE_PAWN, BLACK_PAWN)
+            if is_pawn and chess.square_rank(sq) in back_ranks:
+                demote(sq, {WHITE_PAWN, BLACK_PAWN}, "pawn on first/last rank")
+
+        for king, pawn, side in (
+            (WHITE_KING, WHITE_PAWN, WHITE_CLASSES),
+            (BLACK_KING, BLACK_PAWN, BLACK_CLASSES),
+        ):
+            name = CLASSES[king]
+            kings = [sq for sq in chess.SQUARES if labels[sq] == king]
+            if len(kings) > 1:
+                keep = max(kings, key=lambda sq: probs[sq, king])
+                for sq in kings:
+                    if sq != keep:
+                        demote(sq, {king}, f"extra {name} king")
+            elif not kings:
+                candidates = [sq for sq in chess.SQUARES if king not in banned[sq]]
+                best = max(candidates, key=lambda sq: probs[sq, king])
+                if probs[best, king] >= MIN_KING_PROB:
+                    set_label(best, king, f"missing {name} king")
+
+            pawns = [sq for sq in chess.SQUARES if labels[sq] == pawn]
+            demote_excess(pawns, 8, {pawn}, "more than 8 pawns")
+            others = [sq for sq in chess.SQUARES if labels[sq] in side - {king}]
+            demote_excess(others, 15, side - {king}, "more than 16 pieces")  # + king
+        if len(changes) == n_changes:
+            break
+    return labels, changes
+
+
+# ---------------------------------------------------------------- whole board
+
+FLAG_THRESHOLD = 0.9  # squares whose top probability is below this get flagged
+
+
+@dataclass
+class BoardResult:
+    board_fen: str
+    labels: np.ndarray  # (64,) class ids, a1 first
+    probs: np.ndarray  # (64, 13), already rotated to the chosen orientation
+    corners: dict[str, Point]  # bottom_left = a1 ...
+    flagged: list[str]  # square names the review screen should highlight
+    changes: list[Change]
+    is_legal: bool
+    orientation: str  # "a1 tap" or "guessed"
+    orientation_confident: bool  # was the plausibility guess clear-cut?
+    orientation_agrees: bool | None  # with an a1 tap: does the guess agree?
+
+
+def recognise_board(
+    image: Image.Image,
+    taps: list[Point],
+    model: nn.Module,
+    device: torch.device,
+    a1_index: int | None = None,
+    flag_threshold: float = FLAG_THRESHOLD,
+) -> BoardResult:
+    """Photo + 4 corner taps (+ which tap is a1, if known) -> BoardResult."""
+    corners = corners_from_taps(taps, a1_index)
+    raw = predict_square_probs(model, image, corners, device)
+    guess, _, confident = infer_orientation(raw)
+    k = 0 if a1_index is not None else guess
+
+    probs = rotate_rows(raw, k)
+    labels, changes = clean_up(probs)
+    changed = {c.square for c in changes}
+    flagged = [
+        chess.square_name(sq)
+        for sq in chess.SQUARES
+        if probs[sq].max() < flag_threshold or chess.square_name(sq) in changed
+    ]
+    board_fen = labels_to_board_fen(labels.tolist())
+    return BoardResult(
+        board_fen=board_fen,
+        labels=labels,
+        probs=probs,
+        corners=rotate_corners(corners, k),
+        flagged=flagged,
+        changes=changes,
+        is_legal=is_legal_position(board_fen),
+        orientation="a1 tap" if a1_index is not None else "guessed",
+        orientation_confident=confident,
+        orientation_agrees=(guess == 0) if a1_index is not None else None,
+    )
+
+
+def analyse_board(result: BoardResult, side_to_move: str = "w") -> Analysis:
+    """Stockfish on the recognised board. Castling / en passant are left empty for now."""
+    return analyse_position(f"{result.board_fen} {side_to_move} - - 0 1")

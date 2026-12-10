@@ -29,11 +29,7 @@ from src.model.classifier import load_classifier
 from src.model.dataset import SquareCropDataset
 from src.model.metrics import compute_metrics
 from src.model.train import pick_device, predict
-
-
-def is_legal_position(board_fen: str) -> bool:
-    """True if the placement is a legal position with either side to move."""
-    return any(chess.Board(f"{board_fen} {side} - - 0 1").is_valid() for side in "wb")
+from src.pipeline import is_legal_position
 
 
 def board_validity(pred: dict) -> float:

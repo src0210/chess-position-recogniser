@@ -3,13 +3,19 @@ import random
 import chess
 import numpy as np
 import pytest
+import torch
+from PIL import Image
 
-from src.data.labels import board_fen_to_labels
+from src.data.labels import CLASSES, board_fen_to_labels
+from src.model.classifier import build_model
 from src.pipeline import (
+    BoardResult,
+    clean_up,
     corners_from_taps,
     infer_orientation,
     is_legal_position,
     orientation_score,
+    recognise_board,
     rotate_corners,
     rotate_rows,
 )
@@ -88,3 +94,69 @@ def test_infer_orientation_finds_rotated_board():
 def test_is_legal_position():
     assert is_legal_position(chess.STARTING_BOARD_FEN)
     assert not is_legal_position("4k3/8/8/8/8/8/8/4KK2")  # two white kings
+
+
+def confident_probs(board_fen: str, confidence: float = 0.98) -> np.ndarray:
+    """Probabilities that pick each square's true class with `confidence`."""
+    labels = board_fen_to_labels(board_fen)
+    probs = np.full((64, 13), (1 - confidence) / 12)
+    probs[np.arange(64), labels] = confidence
+    return probs
+
+
+def set_square(probs, square, best, best_p, second, second_p):
+    """Give one square a chosen top-2 classes (rest share the leftovers)."""
+    row = np.full(13, (1 - best_p - second_p) / 11)
+    row[CLASSES.index(best)], row[CLASSES.index(second)] = best_p, second_p
+    probs[square] = row
+
+
+def test_clean_up_keeps_a_legal_board():
+    labels, changes = clean_up(confident_probs(MIDDLEGAME_FEN))
+    assert changes == []
+    assert labels.tolist() == board_fen_to_labels(MIDDLEGAME_FEN)
+
+
+def test_clean_up_extra_king_takes_next_best():
+    probs = confident_probs(chess.STARTING_BOARD_FEN)
+    set_square(probs, chess.D1, "K", 0.6, "Q", 0.35)  # queen misread as a king
+    labels, changes = clean_up(probs)
+    assert CLASSES[labels[chess.D1]] == "Q" and CLASSES[labels[chess.E1]] == "K"
+    assert [(c.square, c.before, c.after) for c in changes] == [("d1", "K", "Q")]
+
+
+def test_clean_up_pawn_on_last_rank():
+    probs = confident_probs("4k3/8/8/8/8/8/8/4K3")
+    set_square(probs, chess.A8, "P", 0.7, "Q", 0.2)
+    labels, _ = clean_up(probs)
+    assert CLASSES[labels[chess.A8]] == "Q"
+
+
+def test_clean_up_restores_missing_king():
+    probs = confident_probs("4k3/8/8/8/8/8/8/4K3")
+    set_square(probs, chess.E8, "empty", 0.6, "k", 0.35)
+    labels, changes = clean_up(probs)
+    assert CLASSES[labels[chess.E8]] == "k"
+    assert changes[0].reason == "missing k king"
+
+
+def test_clean_up_too_many_pawns():
+    probs = confident_probs("4k3/8/8/8/8/8/PPPPPPPP/4K3")
+    set_square(probs, chess.C3, "P", 0.5, "empty", 0.45)  # a 9th, unsure pawn
+    labels, _ = clean_up(probs)
+    assert CLASSES[labels[chess.C3]] == "empty"
+    assert (labels == CLASSES.index("P")).sum() == 8
+
+
+def test_recognise_board_shapes_and_flags():
+    """Untrained model on a blank image: only checks the plumbing."""
+    torch.manual_seed(0)
+    model = build_model(pretrained=False).eval()
+    image = Image.new("RGB", (1000, 1000), "white")
+    taps = list(FROM_WHITE.values())
+    result = recognise_board(image, taps, model, torch.device("cpu"), a1_index=0)
+    assert isinstance(result, BoardResult)
+    assert result.probs.shape == (64, 13) and result.labels.shape == (64,)
+    assert result.corners == FROM_WHITE
+    assert result.orientation == "a1 tap"
+    assert len(result.flagged) == 64  # an untrained model is unsure everywhere
