@@ -162,6 +162,7 @@ def main() -> None:
             for k in ("SIDE_MARGIN", "BOTTOM_MARGIN", "ASPECT", "CROP_SIZE")
         },
     }
+    config = json.loads(json.dumps(config, default=str))  # Paths -> text: safe to load
     config_name = "config_resume.json" if args.resume else "config.json"
     (run_dir / config_name).write_text(json.dumps(config, indent=2, default=str))
     print(f"Run folder: {run_dir}  (device: {device})")
