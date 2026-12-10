@@ -1,6 +1,7 @@
 """PyTorch Dataset over the cached square crops (see scripts/make_square_crops.py)."""
 
 import csv
+from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,6 +23,11 @@ class SquareCropDataset(Dataset):
 
     image_id and square are returned so predictions can be regrouped into boards
     for whole-board accuracy.
+
+    The manifest may hold several versions ("variants") of each crop: variant 0
+    is cut at the true corners, others at jittered corners. By default only
+    variant 0 is used; with use_variants=True each draw picks a random variant
+    of that square, so the dataset length stays one item per (photo, square).
     """
 
     def __init__(
@@ -29,13 +35,28 @@ class SquareCropDataset(Dataset):
         split: str,
         root: Path = DEFAULT_ROOT,
         transform: Callable[[Image.Image], torch.Tensor] = to_tensor,
+        use_variants: bool = False,
     ):
         self.root = Path(root)
         self.transform = transform
+        self.rows, variant_paths = [], defaultdict(list)
         with open(self.root / "manifest.csv", newline="") as f:
-            self.rows = [row for row in csv.DictReader(f) if row["split"] == split]
+            for row in csv.DictReader(f):
+                if row["split"] != split:
+                    continue
+                key = (row["image_id"], row["square"])
+                variant_paths[key].append(row["path"])
+                if row.get("variant", "0") == "0":  # older manifests have no column
+                    self.rows.append(row)
         if not self.rows:
             raise ValueError(f"No crops for split {split!r} in {self.root}")
+        # Paths of all versions of each item (just the variant 0 one by default)
+        self.paths = [
+            variant_paths[(row["image_id"], row["square"])]
+            if use_variants
+            else [row["path"]]
+            for row in self.rows
+        ]
         # Labels as a plain list: handy for class counts / weights in training
         self.labels = [int(row["label"]) for row in self.rows]
 
@@ -43,8 +64,14 @@ class SquareCropDataset(Dataset):
         return len(self.rows)
 
     def __getitem__(self, i: int) -> tuple[torch.Tensor, int, int, str]:
-        row = self.rows[i]
-        image = Image.open(self.root / row["path"]).convert("RGB")
+        row, paths = self.rows[i], self.paths[i]
+        # torch's RNG is seeded separately in each DataLoader worker
+        path = (
+            paths[torch.randint(len(paths), (1,)).item()]
+            if len(paths) > 1
+            else paths[0]
+        )
+        image = Image.open(self.root / path).convert("RGB")
         return (
             self.transform(image),
             self.labels[i],

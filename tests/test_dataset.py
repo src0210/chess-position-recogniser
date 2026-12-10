@@ -63,3 +63,46 @@ def test_real_split_sizes():
     assert len(SquareCropDataset("train")) == 1442 * 64
     assert len(SquareCropDataset("val")) == 330 * 64
     assert len(SquareCropDataset("test")) == 306 * 64
+
+
+@pytest.fixture
+def variant_root(tmp_path: Path) -> Path:
+    """One train crop with 3 variants, each a different solid colour."""
+    rows = []
+    for variant, colour in enumerate(["red", "green", "blue"]):
+        path = "00001/e1.jpg" if variant == 0 else f"00001/v{variant}/e1.jpg"
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", CROP_SIZE, colour).save(tmp_path / path)
+        rows.append(
+            {
+                "path": path,
+                "label": 6,
+                "square": "e1",
+                "image_id": 1,
+                "split": "train",
+                "variant": variant,
+            }
+        )
+    with open(tmp_path / "manifest.csv", "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    return tmp_path
+
+
+def dominant_channel(image: torch.Tensor) -> int:
+    return int(image.mean(dim=(1, 2)).argmax())
+
+
+def test_variants_off_uses_only_variant_0(variant_root):
+    ds = SquareCropDataset("train", variant_root)
+    assert len(ds) == 1
+    assert {dominant_channel(ds[0][0]) for _ in range(10)} == {0}  # always red
+
+
+def test_variants_on_draws_all_versions(variant_root):
+    torch.manual_seed(0)
+    ds = SquareCropDataset("train", variant_root, use_variants=True)
+    assert len(ds) == 1  # still one item per (photo, square)
+    assert {dominant_channel(ds[0][0]) for _ in range(30)} == {0, 1, 2}
+    assert ds.labels == [6]
