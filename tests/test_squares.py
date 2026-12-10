@@ -1,3 +1,6 @@
+import math
+import random
+
 import chess
 import numpy as np
 import pytest
@@ -6,9 +9,11 @@ from PIL import Image
 from src.vision.squares import (
     ASPECT,
     CROP_SIZE,
+    board_size,
     board_to_image_homography,
     crop_box,
     crop_squares,
+    jitter_corners,
     square_polygon,
 )
 
@@ -72,3 +77,26 @@ def test_crop_outside_photo_is_padded_black():
     h8 = crop_squares(image, TOP_DOWN)[chess.H8]
     assert h8.getpixel((CROP_SIZE[0] // 2, 0)) == (0, 0, 0)
     assert h8.getpixel((CROP_SIZE[0] // 2, CROP_SIZE[1] - 5)) == (255, 255, 255)
+
+
+def test_board_size_of_square_quad():
+    assert board_size(TOP_DOWN) == pytest.approx(800)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_jitter_stays_within_max(seed):
+    moved = jitter_corners(TOP_DOWN, 2.0, random.Random(seed))
+    for name, (x, y) in moved.items():
+        assert math.dist((x, y), TOP_DOWN[name]) <= 0.02 * 800 + 1e-9
+
+
+def test_fixed_jitter_moves_exact_distance():
+    moved = jitter_corners(TOP_DOWN, 2.0, random.Random(0), fixed=True)
+    for name, point in moved.items():
+        assert math.dist(point, TOP_DOWN[name]) == pytest.approx(16)
+
+
+def test_zero_jitter_is_identity():
+    moved = jitter_corners(TOP_DOWN, 0.0, random.Random(0))
+    for name, point in moved.items():
+        assert point == pytest.approx(TOP_DOWN[name])

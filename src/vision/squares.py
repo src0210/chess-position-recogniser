@@ -8,6 +8,9 @@ Crops are taken from the original photo, not a warped board, and extend upward
 so tall pieces (kings are ~2 squares tall in the photo) aren't cut off.
 """
 
+import math
+import random
+
 import chess
 import cv2
 import numpy as np
@@ -75,3 +78,29 @@ def crop_squares(
         )
         for sq in chess.SQUARES
     }
+
+
+def board_size(corners: dict[str, tuple[float, float]]) -> float:
+    """Mean side length of the corner quad, in pixels."""
+    pts = [corners[name] for name in BOARD_CORNERS]
+    return float(np.mean([math.dist(pts[i], pts[(i + 1) % 4]) for i in range(4)]))
+
+
+def jitter_corners(
+    corners: dict[str, tuple[float, float]],
+    max_percent: float,
+    rng: random.Random,
+    fixed: bool = False,
+) -> dict[str, tuple[float, float]]:
+    """Move each corner in a random direction, like an imprecise tap.
+
+    The distance is up to max_percent % of the board size (uniformly random),
+    or exactly that much with fixed=True (used by the jitter experiment).
+    """
+    max_px = board_size(corners) * max_percent / 100
+    out = {}
+    for name, (x, y) in corners.items():
+        angle = rng.uniform(0, 2 * math.pi)
+        radius = max_px if fixed else rng.uniform(0, max_px)
+        out[name] = (x + radius * math.cos(angle), y + radius * math.sin(angle))
+    return out
