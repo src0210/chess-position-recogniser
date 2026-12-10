@@ -28,6 +28,11 @@ Pipeline: find board corners -> homography locates each square in the photo -> c
 - Split by board image, and by chess set where possible. Never split by square.
 - Metrics: per-square accuracy AND whole-board exact match, plus per-class results and confusion matrix.
 
+## App flow (decided)
+- Corners: user taps/drags the 4 board corners (auto-detected suggestion later is a nice-to-have, not a blocker). Need orientation too: ask which side is White, or infer by scoring all 4 rotations.
+- After prediction: review screen where the user accepts the board or drags pieces to fix it; uncertain squares highlighted.
+- Board clean-up before review uses per-square probabilities: duplicate kings / too many of a piece -> least confident switches to its next-best class; pawns on rank 1/8 -> best non-pawn class.
+
 ## FEN extras (UI rules)
 - Photo gives piece placement only. Side to move: plain toggle.
 - Castling: a right is only possible if king and that rook are on home squares; otherwise no box. When possible, show an UNCHECKED box the user can tick.
