@@ -8,6 +8,8 @@ Each part is measured separately, to see where an unfamiliar chess set breaks us
 
 Usage (from the repo root):
     python scripts/evaluate_chesscog.py --split val
+    python scripts/evaluate_chesscog.py --split test --tag multiset \
+        --classifier models/runs/<run>/best.pt --detector models/board_runs/<run>/best.pt
 """
 
 import argparse
@@ -69,11 +71,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--split", default="val", choices=["val", "test"])
     parser.add_argument("--root", type=Path, default=Path("data/raw/chesscog"))
+    parser.add_argument("--classifier", type=Path, default=CLASSIFIER)
+    parser.add_argument("--detector", type=Path, default=DETECTOR)
+    parser.add_argument("--tag", default="", help="suffix for the output files")
     args = parser.parse_args()
+    name = f"chesscog_{args.split}" + (f"_{args.tag}" if args.tag else "")
 
     device = pick_device()
-    detector = load_board_model(DETECTOR, device)
-    model, _ = load_classifier(CLASSIFIER, device)
+    detector = load_board_model(args.detector, device)
+    model, _ = load_classifier(args.classifier, device)
     samples = load_chesscog(args.root, args.split)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -116,6 +122,8 @@ def main() -> None:
 
     out = {
         "split": args.split,
+        "classifier": str(args.classifier),
+        "detector": str(args.detector),
         "n_images": len(samples),
         "A_classifier_true_corners": stats(r["A_wrong"])
         | {
@@ -146,7 +154,7 @@ def main() -> None:
         }
     )
     out["A_top_confusions"] = [f"{t}->{p}: {c}" for (t, p), c in top.most_common(10)]
-    (OUT_DIR / f"chesscog_{args.split}.json").write_text(json.dumps(out, indent=2))
+    (OUT_DIR / f"{name}.json").write_text(json.dumps(out, indent=2))
     print(json.dumps(out, indent=2))
 
     norm = cm / cm.sum(axis=1, keepdims=True).clip(min=1)
@@ -171,9 +179,7 @@ def main() -> None:
                     fontsize=6,
                     color="white" if norm[t, p] > 0.5 else "black",
                 )
-    fig.savefig(
-        OUT_DIR / f"chesscog_{args.split}_confusion.png", dpi=90, bbox_inches="tight"
-    )
+    fig.savefig(OUT_DIR / f"{name}_confusion.png", dpi=90, bbox_inches="tight")
 
 
 if __name__ == "__main__":

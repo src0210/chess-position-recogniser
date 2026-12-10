@@ -31,3 +31,5 @@ def test_loader_renames_corners(tmp_path: Path):
 def test_real_counts():
     assert len(load_chesscog(REAL_ROOT, "test")) == 342
     assert len(load_chesscog(REAL_ROOT, "val")) == 146
+    if (REAL_ROOT / "train").exists():
+        assert len(load_chesscog(REAL_ROOT, "train")) == 4400
