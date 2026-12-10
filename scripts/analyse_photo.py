@@ -25,9 +25,11 @@ from src.model.train import pick_device
 from src.pipeline import BoardResult, analyse_board, recognise_board
 from src.vision.board_detect import load_board_model, suggest_corners
 
-# Trained on jittered corners: more forgiving of imprecise taps (docs/experiments.md)
-DEFAULT_RUN = Path("models/runs/20261210_102112_resnet18_jitter")
-DEFAULT_BOARD_RUN = Path("models/board_runs/20261210_125417_lraspp")
+# Multi-set models (ChessReD + pseudo-labels + Chesscog), jittered-corner crops.
+# Older single-set runs: models/runs/20261210_102112_resnet18_jitter and
+# models/board_runs/20261210_125417_lraspp (see docs/experiments.md)
+DEFAULT_RUN = Path("models/runs/20261210_201807_multiset")
+DEFAULT_BOARD_RUN = Path("models/board_runs/20261210_223307_multiset")
 
 
 def print_board(result: BoardResult) -> None:

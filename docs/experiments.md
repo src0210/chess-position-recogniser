@@ -244,3 +244,61 @@ Full details in docs/datasets.md ("Pseudo-labelled corners"). In short: 4,891 of
 - **The detector learned ChessReD's white paper board**, not "a chessboard": on a borderless wooden board it outlines the wrong region in every image. Letterboxing (padding 3:2 to square) doesn't help; the failure isn't about aspect ratio.
 
 **Conclusion:** the 95% on ChessReD doesn't transfer at all to a different set. Augmentation (colour jitter, shading) can't teach "brown wood = black side"; only data from varied sets can. That makes **multi-set training data** the top priority. Chesscog's own train split (4,400 rendered images, CC BY 4.0, ~6.7 GB) is the obvious first step: train on ChessReD + Chesscog train, keep Chesscog val/test held out, and check ChessReD accuracy doesn't drop. After that, more varied synthetic sets and Sam's own photos.
+
+## 2026-12-10: Multi-set retrain: ChessReD + pseudo-labels + Chesscog train
+
+**Why:** the cross-set test above (0% on Chesscog) showed every model was set-specific. Retrain both models on two chess sets and check that ChessReD doesn't suffer.
+
+**Data:**
+- **ChessReD**: 1,442 hand-labelled 2K photos plus the 4,891 FEN-verified pseudo-labelled photos (first use of Bonus 2).
+- **Chesscog train**: 4,400 photos.
+- **Held out:** ChessReD test and Chesscog test (342), never used for training or stopping. Model selection and stopping use ChessReD 2K val (330) and Chesscog val (146).
+- **Loader:** all sources go through `src/data/sources.py`; Chesscog image ids are offset by 1,000,000.
+
+**Keeping it cheap (8 GB Mac):**
+- **Fixed work per epoch.** Each epoch draws a set number of samples (classifier 100k crops, detector 2,000 photos), half from each chess set, with classes balanced within each set. Seven times more data therefore didn't make epochs seven times longer: about 7.5 min for the classifier and 3 min for the detector.
+- **Warm starts** from the previous models.
+- **One heavy job at a time.**
+- **Fewer jittered variants** for the new data: 1 for pseudo-labelled photos, 2 for Chesscog.
+- **Shared stopping rules** (`src/model/stopping.py`):
+  - stop when every val set reaches 95%;
+  - once every set reaches 90%, at most 10 more epochs;
+  - patience (3 epochs for the classifier, 4 for the detector), ignored before `--min-epochs` (10);
+  - max epochs and max hours.
+- **Resuming:** `train_classifier.py --resume` continues a run in place.
+- **Spotlight:** it was found indexing the 1.5M new crops, so a `.metadata_never_index` marker was added to `data/` and `models/`.
+
+**Training:**
+- **Classifier** (`models/runs/20261210_201807_multiset`): stopped by patience at epoch 6, then resumed with a minimum of 10 epochs (Sam's call). It ran to the 15-epoch cap in 2.2 h; one epoch was slowed by tests run alongside. Val board-exact is noisy epoch to epoch (Chesscog val is only 146 boards, 0.7 points per board) but kept rising as the learning rate decayed. The best epoch was the last one: **Chesscog 94.5%, ChessReD 98.2%**.
+- **Detector** (`models/board_runs/20261210_223307_multiset`): **stopped at epoch 15 by the 95% target** after 0.8 h. Every corner within 1% on Chesscog 98.6% / ChessReD 95.5% of val photos; every photo on both sets within 2%.
+
+![Multi-set classifier training curves](img/multiset_classifier_curves.png)
+
+**Held-out test results**
+
+Chesscog test (342 photos), before and after:
+
+| | Single-set models | Multi-set models |
+|---|---|---|
+| A. Classifier, true corners + a1: boards fully correct | 0% | **94.2%** (99.7% ≤1 wrong) |
+| A. … per-square error | 24.4% | **0.10%** |
+| B. Detector: median worst corner / within 2% | 41% / 0% | **0.49% / 100%** |
+| B. … boards fully correct with suggested corners + a1 | 0% | **93.3%** |
+| C. Fully automatic (orientation guessed) | 0% | **90.6%** (97.4% ≤1 wrong) |
+
+ChessReD 2K test (306 photos), checking nothing was lost:
+
+| | Single-set | Multi-set |
+|---|---|---|
+| Pipeline with a1 tap, after clean-up | 98.0% | **98.0%** (raw 96.4% → 96.7%) |
+| Fully automatic with true corners (orientation guessed) | 95.8% | 95.8% |
+| Detector: corners within 1% / 2%, median | 94.8% / 100%, 0.51% | 95.4% / 99.7%, 0.64% |
+| Suggested corners + a1 tap: boards fully correct | 97.7% | 97.4% (1 board of 306) |
+
+**What this shows:**
+- Data from a second set fixed the cross-set failure almost entirely: per-class recall on Chesscog is now ≥99.4% for every class (black pieces were 0–12%). The detector learned "a chessboard", not "ChessReD's white paper board".
+- ChessReD didn't pay for it. The differences are within a board or two.
+- The remaining Chesscog errors are mostly empty squares read as pawns (empty → P/p: 15 of the 21 wrong squares, true corners, test). Spotlight lighting is harder than flash: 92% vs 96% boards with true corners.
+- **Caveat:** this shows the pipeline can learn a second set when it has training data for it, not that it generalises to *unseen* sets. Chesscog is rendered, with one set and one board, so the real test of generalisation is still a third set the models never saw: Sam's own photos or more synthetic sets.
+
+**Decision:** the multi-set models are now the defaults in `scripts/analyse_photo.py`. The single-set runs are kept.

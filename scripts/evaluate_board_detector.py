@@ -40,6 +40,7 @@ from src.vision.board_detect import (
 CLASSIFIERS = {
     "baseline": Path("models/runs/20261209_234723_resnet18_balanced"),
     "jitter": Path("models/runs/20261210_102112_resnet18_jitter"),
+    "multiset": Path("models/runs/20261210_201807_multiset"),
 }
 
 
