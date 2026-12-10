@@ -30,9 +30,8 @@ def load_classifier(
     model = build_model(pretrained=False)
     model.load_state_dict(checkpoint["model"])
     model.to(device).eval()
-    info = {
-        k: v for k, v in checkpoint.items() if k != "model"
-    }  # epoch, config, metrics
+    # Everything except the weights: epoch, config, val metrics
+    info = {k: v for k, v in checkpoint.items() if k != "model"}
     return model, info
 
 
