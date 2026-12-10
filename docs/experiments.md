@@ -218,3 +218,7 @@ Val (2,192 photos): automatic 91.97%, a1 tap 97.03% (jitter classifier).
 - On ChessReD's own setting, the modular pipeline (find board → crop squares → classify → chess rules) is far ahead of the paper's end-to-end model: **95% vs 15%** boards fully correct, with no labels. Splitting the problem makes it much easier to learn from 1,442 labelled photos.
 - It is still **one chess set, one board design, one room**. Training and test differ by game, not by look. Robustness to other sets and boards is untested and is now the main open question: synthetic data and own photos.
 - The paper's model takes the whole photo with no board localisation, so this is a comparison of approaches, not of identical models. Our corner detector and classifier were trained with ChessReD2K corner labels, which the paper's model didn't use.
+
+## 2026-12-10: Pseudo-labelling corners for unlabelled train photos (Bonus 2)
+
+Full details in docs/datasets.md ("Pseudo-labelled corners"). In short: 4,891 of 5,037 unlabelled train photos (97.1%) got FEN-verified corners, giving 4.4× the corner-labelled training photos. On held-out labelled val photos the accepted pseudo-corners are within 0.51% median of the hand labels, with no orientation errors. **Not yet used for training** (decision: retrain later together with synthetic data / own photos). The same FEN-check loop can semi-automatically label Sam's own photos once their FENs are known.

@@ -47,3 +47,17 @@ We use these official splits so results are comparable with the paper. Since Sta
 - Boards with no mistakes: **15.26%**. At most one mistake: 25.92%.
 - Per-square error 5.31%, i.e. about 94.7% per-square accuracy. Mean 3.40 wrong squares per board.
 - Chesscog (Wolflein & Arandjelovic) on ChessReD: only found the board in 34% of images; 2.30% boards with no mistakes.
+
+## Pseudo-labelled corners for ChessReD train photos
+
+ChessReD only labels corners for its 2K subset (1,442 train photos). For the other **5,037 train photos** we generate corners with our own models, checked against the known FEN (`scripts/make_pseudo_corners.py`):
+1. suggest corners with the Stage 4b detector, run the jitter classifier, and clean up each of the 4 rotations;
+2. accept only if one rotation reproduces the **true FEN exactly** and the next-best rotation has ≥ 4 wrong squares, so the a1 corner is unambiguous;
+3. save the corners named like ChessReD's (`bottom_left` = a1 …).
+
+- **Output:** `data/processed/pseudo_corners/train_pseudo_corners.json` (`{image_id: {"corners": {...}, "detector": ..., "classifier": ...}}`). Use it with `load_chessred(root, "train", extra_corners={int(k): v["corners"] ...})`; samples then carry `corners_source = "pseudo"`.
+- **Yield:** 4,891 / 5,037 (97.1%). Train photos with corners: 1,442 → **6,333**. All 146 rejections are "the classifier got at least one square wrong" (no missing boards, no ambiguous orientations).
+- **Accuracy:** the same rule on the 330 labelled **val** photos (never trained on by the detector) accepts 98.8%. Accepted pseudo-corners vs hand labels: median worst corner **0.51%** of board size, 95.7% within 1%, 99.7% within 2%, max 2.04%, **0 wrong orientations**. About as accurate as the hand labels for our purposes.
+- **Bias:** small. Acceptance is 96.8–97.3% per camera and 97–99% per piece-count band; the lowest game is 92.4%. Rejected photos look normal and each had a single wrong square, so the hardest photos (distant, low-angle) are slightly under-represented.
+- **Never** used for val/test photos: val would contaminate model selection, and test must stay unseen.
+- Licence: derived from ChessReD (CC BY-SA 4.0), so the pseudo-labels inherit it if ever shared.

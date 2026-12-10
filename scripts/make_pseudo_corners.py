@@ -210,17 +210,55 @@ def summarise(args, rows_path: Path) -> None:
     print(json.dumps(summary, indent=2))
 
 
+def gallery(args) -> None:
+    """24 random accepted photos (named quad, a1 = red dot) and 12 rejected ones."""
+    import random
+
+    import matplotlib
+
+    matplotlib.use("Agg")  # draw to files, not a window
+    import matplotlib.pyplot as plt
+
+    with open(OUT_DIR / "unlabelled_rows.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    rng = random.Random(0)
+    accepted = rng.sample([r for r in rows if r["status"] == "accepted"], 24)
+    rejected = rng.sample([r for r in rows if r["status"] != "accepted"], 12)
+    paths = {s.image_id: s.image_path for s in load_chessred(args.root, "train")}
+    fig, axes = plt.subplots(6, 6, figsize=(18, 18))
+    for ax, r in zip(axes.flat, accepted + rejected):
+        ax.imshow(Image.open(paths[int(r["image_id"])]))
+        ax.axis("off")
+        if r["status"] == "accepted":
+            q = np.array(
+                [[float(r[f"{n}_x"]), float(r[f"{n}_y"])] for n in CORNER_ORDER]
+            )
+            ax.plot(*np.vstack([q, q[:1]]).T, "y-", lw=1.5)
+            ax.plot(*q[0], "ro", ms=8)  # bottom_left = a1
+            ax.set_title(f"#{r['image_id']} accepted (red = a1)", fontsize=8)
+        else:
+            ax.set_title(
+                f"#{r['image_id']} REJECTED: {r['best_wrong']} wrong", fontsize=8
+            )
+    fig.savefig(OUT_DIR / "pseudo_gallery.png", dpi=45, bbox_inches="tight")
+    print(OUT_DIR / "pseudo_gallery.png")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--mode", default="unlabelled", choices=["unlabelled", "2k"])
     parser.add_argument("--root", type=Path, default=Path("data/raw/chessred"))
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--summarise", action="store_true")
+    parser.add_argument("--gallery", action="store_true", help="spot-check picture")
     parser.add_argument("--rows", type=Path, help="override the rows CSV path")
     args = parser.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     rows_path = args.rows or OUT_DIR / f"{args.mode}_rows.csv"
+    if args.gallery:
+        gallery(args)
+        return
     if not args.summarise:
         run(args, rows_path)
     summarise(args, rows_path)
