@@ -28,7 +28,7 @@ from torchvision.models import MobileNet_V3_Large_Weights
 from torchvision.models.segmentation import lraspp_mobilenet_v3_large
 from torchvision.transforms import v2
 
-from src.data.chessred import load_chessred
+from src.data.sources import load_board_photos
 from src.model.augment import IMAGENET_MEAN, IMAGENET_STD
 
 SEG_SIZE = 512  # photos are resized to SEG_SIZE x SEG_SIZE for the detector
@@ -248,24 +248,40 @@ def load_board_model(checkpoint_path: Path, device: torch.device) -> nn.Module:
 # ---------------------------------------------------------------- dataset
 
 
+def letterbox_cache_coords(corners: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Photo pixel coordinates -> the letterboxed SEG_SIZE cache image."""
+    side = max(width, height)
+    offset = np.array([(side - width) // 2, (side - height) // 2])
+    return (np.asarray(corners, dtype=float) + offset) * (SEG_SIZE / side)
+
+
 class BoardSegDataset(Dataset):
-    """(image, mask) pairs from the 512 px cache (scripts/make_board_seg_cache.py)."""
+    """(image, mask) pairs from the 512 px cache (scripts/make_board_seg_cache.py).
+
+    Cached photos are letterboxed to a square (a no-op for ChessReD's square
+    photos), matching what suggest_corners(pad_to_square=True) sees.
+    `set_names` holds each photo's chess set, for set-balanced sampling.
+    """
 
     def __init__(
         self,
         split: str,
+        sources: tuple[str, ...] = ("chessred2k",),
         cache: Path = Path("data/processed/board_seg"),
-        root: Path = Path("data/raw/chessred"),
         augment: bool = False,
     ):
         self.cache = Path(cache)
-        self.samples = load_chessred(root, split, subset="2k")
-        # Corner coordinates scaled from the full photo to SEG_SIZE
+        self.samples = [p for src in sources for p in load_board_photos(src, split)]
+        self.set_names = [p.set_name for p in self.samples]
+        # Corner coordinates moved from the full photo into the cache image
         self.quads = []
         for s in self.samples:
             width, height = Image.open(s.image_path).size  # reads the header only
-            scale = np.array([SEG_SIZE / width, SEG_SIZE / height])
-            self.quads.append(np.array([s.corners[n] for n in CORNER_ORDER]) * scale)
+            self.quads.append(
+                letterbox_cache_coords(
+                    [s.corners[n] for n in CORNER_ORDER], width, height
+                )
+            )
         self.transform = (
             v2.Compose(
                 [

@@ -85,3 +85,15 @@ def test_letterbox_keeps_shape_and_offsets():
     assert square.getpixel((600 + ox // 2, 200 + 10)) == (255, 255, 255)  # photo
     square, offset = letterbox(Image.new("RGB", (500, 500)))
     assert square.size == (500, 500) and offset == (0, 0)
+
+
+def test_letterbox_cache_coords_matches_letterbox():
+    from src.vision.board_detect import SEG_SIZE, letterbox_cache_coords
+
+    # a 1200x800 photo is padded to 1200x1200 with 200 px above and below
+    out = letterbox_cache_coords([[0, 0], [1200, 800]], 1200, 800)
+    assert np.allclose(
+        out, [[0, 200 * SEG_SIZE / 1200], [SEG_SIZE, 1000 * SEG_SIZE / 1200]]
+    )
+    # square photos: plain scaling, as before
+    assert np.allclose(letterbox_cache_coords([[3024, 0]], 3024, 3024), [[SEG_SIZE, 0]])

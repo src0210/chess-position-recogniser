@@ -1,10 +1,13 @@
-"""Resize every ChessReD2K photo to 512x512 for training the board-corner detector.
+"""Resize every corner-labelled photo of a source to 512x512 for the board detector.
 
-Photos are square, so resizing is one scale factor; corners are scaled on the fly.
+Non-square photos (Chesscog) are letterboxed first, like suggest_corners does at
+inference; ChessReD photos are square, so that is a no-op. Corners are converted
+on the fly (board_detect.letterbox_cache_coords).
 Output: data/processed/board_seg/<image_id>.jpg
 
 Usage (from the repo root):
     python scripts/make_board_seg_cache.py
+    python scripts/make_board_seg_cache.py --source chesscog
 """
 
 import argparse
@@ -16,8 +19,8 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so `src` imports work
-from src.data.chessred import load_chessred
-from src.vision.board_detect import SEG_SIZE
+from src.data.sources import SOURCES, load_board_photos
+from src.vision.board_detect import SEG_SIZE, letterbox
 
 DEFAULT_OUT = Path("data/processed/board_seg")
 
@@ -25,14 +28,14 @@ DEFAULT_OUT = Path("data/processed/board_seg")
 def resize(job: tuple[Path, Path]) -> None:
     src, dest = job
     if not dest.exists():
-        Image.open(src).convert("RGB").resize(
+        letterbox(Image.open(src).convert("RGB"))[0].resize(
             (SEG_SIZE, SEG_SIZE), Image.Resampling.BILINEAR
         ).save(dest, quality=95)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=Path("data/raw/chessred"))
+    parser.add_argument("--source", default="chessred2k", choices=SOURCES)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
@@ -41,7 +44,7 @@ def main() -> None:
     jobs = [
         (s.image_path, args.out / f"{s.image_id:05d}.jpg")
         for split in ("train", "val", "test")
-        for s in load_chessred(args.root, split, subset="2k")
+        for s in load_board_photos(args.source, split)
     ]
     start = time.time()
     with Pool(args.workers) as pool:
