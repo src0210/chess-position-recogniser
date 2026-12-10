@@ -1,6 +1,7 @@
 """ResNet18 square classifier and the class-balancing sampler."""
 
 from collections import Counter
+from pathlib import Path
 
 import torch
 from torch import nn
@@ -19,6 +20,20 @@ def build_model(pretrained: bool = True) -> nn.Module:
     model = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1 if pretrained else None)
     model.fc = nn.Linear(model.fc.in_features, len(CLASSES))
     return model
+
+
+def load_classifier(
+    checkpoint_path: Path, device: torch.device
+) -> tuple[nn.Module, dict]:
+    """Load a trained best.pt. Returns (model in eval mode on device, checkpoint info)."""
+    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    model = build_model(pretrained=False)
+    model.load_state_dict(checkpoint["model"])
+    model.to(device).eval()
+    info = {
+        k: v for k, v in checkpoint.items() if k != "model"
+    }  # epoch, config, metrics
+    return model, info
 
 
 def class_balance_weights(labels: list[int], power: float = 1.0) -> torch.Tensor:

@@ -19,14 +19,13 @@ import matplotlib
 matplotlib.use("Agg")  # draw to files, not a window
 import matplotlib.pyplot as plt
 import numpy as np
-import torch
 from PIL import Image
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so `src` imports work
 from src.data.labels import CLASSES, labels_to_board_fen
 from src.model.augment import eval_transform
-from src.model.classifier import build_model
+from src.model.classifier import load_classifier
 from src.model.dataset import SquareCropDataset
 from src.model.metrics import compute_metrics
 from src.model.train import pick_device, predict
@@ -107,10 +106,7 @@ def main() -> None:
     args = parser.parse_args()
 
     device = pick_device()
-    checkpoint = torch.load(args.run / "best.pt", map_location="cpu")
-    model = build_model(pretrained=False)
-    model.load_state_dict(checkpoint["model"])
-    model.to(device)
+    model, checkpoint = load_classifier(args.run / "best.pt", device)
 
     ds = SquareCropDataset(args.split, transform=eval_transform())
     loader = DataLoader(ds, batch_size=256, num_workers=args.workers)
