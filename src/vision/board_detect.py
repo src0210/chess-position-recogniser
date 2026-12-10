@@ -197,10 +197,36 @@ def predict_board_prob(
     return model(x[None].to(device))["out"][0, 0].sigmoid().cpu().numpy()
 
 
+def letterbox(image: Image.Image) -> tuple[Image.Image, tuple[int, int]]:
+    """Pad a non-square image with black to a centred square (no stretching).
+
+    Returns the square image and the (x, y) offset of the original inside it.
+    """
+    w, h = image.size
+    side = max(w, h)
+    offset = ((side - w) // 2, (side - h) // 2)
+    square = Image.new("RGB", (side, side))
+    square.paste(image.convert("RGB"), offset)
+    return square, offset
+
+
 def suggest_corners(
-    model: nn.Module, image: Image.Image, device: torch.device, refine: bool = True
+    model: nn.Module,
+    image: Image.Image,
+    device: torch.device,
+    refine: bool = True,
+    pad_to_square: bool = True,
 ) -> Quad | None:
-    """4 corners in original-image pixels (anticlockwise), or None if no board found."""
+    """4 corners in original-image pixels (anticlockwise), or None if no board found.
+
+    The detector sees a square 512x512 image. With pad_to_square (default) a
+    non-square photo (e.g. a 4:3 phone photo) is letterboxed instead of being
+    squashed, so the board keeps its shape. Square photos are unaffected.
+    """
+    offset = np.zeros(2)
+    if pad_to_square and image.size[0] != image.size[1]:
+        image, (ox, oy) = letterbox(image)
+        offset = np.array([ox, oy], dtype=float)
     prob = predict_board_prob(model, image, device)
     mask = (prob > 0.5).astype(np.uint8)
     quad = fit_quad(mask)
@@ -209,7 +235,7 @@ def suggest_corners(
     if refine:
         quad = refine_quad(mask, quad)
     scale = np.array(image.size, dtype=float) / SEG_SIZE  # (sx, sy)
-    return quad * scale
+    return quad * scale - offset
 
 
 def load_board_model(checkpoint_path: Path, device: torch.device) -> nn.Module:

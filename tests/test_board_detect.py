@@ -71,3 +71,17 @@ def test_model_output_shape():
     with torch.no_grad():
         out = model(torch.zeros(1, 3, 512, 512))["out"]
     assert out.shape == (1, 1, 512, 512)
+
+
+def test_letterbox_keeps_shape_and_offsets():
+    from PIL import Image
+
+    from src.vision.board_detect import letterbox
+
+    image = Image.new("RGB", (1200, 800), "white")
+    square, (ox, oy) = letterbox(image)
+    assert square.size == (1200, 1200) and (ox, oy) == (0, 200)
+    assert square.getpixel((600, 100)) == (0, 0, 0)  # padding
+    assert square.getpixel((600 + ox // 2, 200 + 10)) == (255, 255, 255)  # photo
+    square, offset = letterbox(Image.new("RGB", (500, 500)))
+    assert square.size == (500, 500) and offset == (0, 0)
