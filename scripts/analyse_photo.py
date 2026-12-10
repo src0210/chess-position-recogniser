@@ -3,7 +3,9 @@
 Usage (from the repo root):
     # your own photo: 4 corner taps in pixels (any order); --a1 says which tap is a1
     python scripts/analyse_photo.py photo.jpg --taps 120,900 880,910 860,100 140,90 --a1 0
-    # a ChessReD2K photo, using its labelled corners as shuffled taps
+    # your own photo with auto-suggested corners (orientation guessed unless --a1)
+    python scripts/analyse_photo.py photo.jpg --auto-corners
+    # a ChessReD2K photo, using its labelled corners as shuffled taps (or --auto-corners)
     python scripts/analyse_photo.py --chessred-id 5450 --side b
 """
 
@@ -13,6 +15,7 @@ import sys
 from pathlib import Path
 
 import chess
+import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so `src` imports work
@@ -20,9 +23,11 @@ from src.data.chessred import load_chessred
 from src.model.classifier import load_classifier
 from src.model.train import pick_device
 from src.pipeline import BoardResult, analyse_board, recognise_board
+from src.vision.board_detect import load_board_model, suggest_corners
 
 # Trained on jittered corners: more forgiving of imprecise taps (docs/experiments.md)
 DEFAULT_RUN = Path("models/runs/20261210_102112_resnet18_jitter")
+DEFAULT_BOARD_RUN = Path("models/board_runs/20261210_125417_lraspp")
 
 
 def print_board(result: BoardResult) -> None:
@@ -50,11 +55,17 @@ def main() -> None:
     parser.add_argument(
         "--chessred-id", type=int, help="use a ChessReD2K photo instead"
     )
+    parser.add_argument(
+        "--auto-corners",
+        action="store_true",
+        help="suggest the corners instead of taps",
+    )
     parser.add_argument("--side", default="w", choices=["w", "b"], help="side to move")
     parser.add_argument("--run", type=Path, default=DEFAULT_RUN)
+    parser.add_argument("--board-run", type=Path, default=DEFAULT_BOARD_RUN)
     args = parser.parse_args()
 
-    truth = None
+    sample, truth, taps = None, None, None
     if args.chessred_id is not None:
         root = Path("data/raw/chessred")
         samples = {
@@ -68,16 +79,36 @@ def main() -> None:
         photo, truth = sample.image_path, sample.board_fen
         taps = list(sample.corners.values())
         random.Random(0).shuffle(taps)
-        a1 = taps.index(sample.corners["bottom_left"]) if args.a1 is None else args.a1
+    elif args.photo is not None:
+        photo = args.photo
+        if args.taps:
+            taps = [tuple(float(v) for v in t.split(",")) for t in args.taps]
     else:
-        if args.photo is None or args.taps is None:
-            sys.exit("Give a photo and --taps, or --chessred-id")
-        photo, a1 = args.photo, args.a1
-        taps = [tuple(float(v) for v in t.split(",")) for t in args.taps]
+        sys.exit("Give a photo (with --taps or --auto-corners), or --chessred-id")
 
     device = pick_device()
+    image = Image.open(photo).convert("RGB")
+    if args.auto_corners:
+        board_model = load_board_model(args.board_run / "best.pt", device)
+        suggested = suggest_corners(board_model, image, device)
+        if suggested is None:
+            sys.exit("No board found - tap the corners instead (--taps)")
+        taps = [tuple(map(float, p)) for p in suggested]
+        print(
+            "Suggested corners:",
+            ", ".join(f"{i}: ({x:.0f}, {y:.0f})" for i, (x, y) in enumerate(taps)),
+        )
+    elif taps is None:
+        sys.exit("Give --taps or --auto-corners")
+
+    a1 = args.a1
+    if a1 is None and sample is not None:
+        # Simulate the user tapping a1: the corner nearest the labelled a1
+        true_a1 = np.array(sample.corners["bottom_left"])
+        a1 = int(np.argmin([np.linalg.norm(np.array(p) - true_a1) for p in taps]))
+
     model, _ = load_classifier(args.run / "best.pt", device)
-    result = recognise_board(Image.open(photo).convert("RGB"), taps, model, device, a1)
+    result = recognise_board(image, taps, model, device, a1)
 
     print(f"Photo: {photo}")
     print(
